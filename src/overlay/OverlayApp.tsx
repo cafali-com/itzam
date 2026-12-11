@@ -421,7 +421,7 @@ export function OverlayApp() {
       actionId: "rephrase",
       customInstruction: instr,
       targetLanguage: null,
-      label: "Rewrite",
+      label: "Custom Edit",
     });
   }
 
@@ -532,7 +532,7 @@ export function OverlayApp() {
             <input
               class="rewrite-input"
               type="text"
-              placeholder="Rewrite"
+              placeholder="Ask Itzam…"
               value={rewritePrompt()}
               onInput={(e) => setRewritePrompt(e.currentTarget.value)}
             />
@@ -811,7 +811,7 @@ export function OverlayApp() {
               class="refine-input"
               type="text"
               placeholder={
-                isTranslationRun() ? "Refine translation (e.g. more casual)" : "Describe changes"
+                isTranslationRun() ? "Tweak translation (e.g. more casual)" : "Tweak result…"
               }
               value={refinePrompt()}
               onInput={(e) => setRefinePrompt(e.currentTarget.value)}

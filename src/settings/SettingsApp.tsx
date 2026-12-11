@@ -7,7 +7,7 @@ import {
   CpuNavIcon,
   GeneralNavIcon,
   HomeNavIcon,
-  ItzamGlyph,
+  ItzamWordmark,
   LanguagesNavIcon,
   ProfilesNavIcon,
 } from "../lib/icons";
@@ -27,6 +27,7 @@ import { ActionsTab } from "./ActionsTab";
 import { SUPPORTED_LANGUAGES } from "./constants";
 import { GeneralTab } from "./GeneralTab";
 import { HomeTab } from "./HomeTab";
+import { ItzamLoreModal } from "./ItzamLoreModal";
 import { ModelsTab } from "./ModelsTab";
 import { OnboardingBanner } from "./OnboardingBanner";
 import { ProfilesTab } from "./ProfilesTab";
@@ -47,8 +48,36 @@ export function SettingsApp() {
   const [ax, setAx] = createSignal<AccessibilityStatus | null>(null);
   const [logDir, setLogDir] = createSignal("");
   const [downloads, setDownloads] = createSignal<Record<string, DownloadProgressEvent>>({});
+  const [pendingActivateModelId, setPendingActivateModelId] = createSignal<string | null>(null);
   const [installedApps, setInstalledApps] = createSignal<InstalledApp[]>([]);
   const [loadingApps, setLoadingApps] = createSignal(false);
+  const [showLoreModal, setShowLoreModal] = createSignal(false);
+  const [logoTapCount, setLogoTapCount] = createSignal(0);
+
+  let logoClickResetTimer: number | undefined;
+
+  function handleBrandClick() {
+    const next = logoTapCount() + 1;
+    if (logoClickResetTimer !== undefined) {
+      window.clearTimeout(logoClickResetTimer);
+    }
+    if (next >= 3) {
+      setLogoTapCount(0);
+      setShowLoreModal(true);
+      return;
+    }
+    setLogoTapCount(next);
+    logoClickResetTimer = window.setTimeout(() => {
+      setLogoTapCount(0);
+    }, 1800);
+  }
+
+  const brandSubText = () => {
+    const taps = logoTapCount();
+    if (taps === 1) return "Keep tapping… 2 more";
+    if (taps === 2) return "One more tap…";
+    return "v0.1.0 · GPLv3";
+  };
 
   async function loadInstalledApps(refresh = false) {
     setLoadingApps(true);
@@ -124,13 +153,24 @@ export function SettingsApp() {
             delete next[ev.id];
             return next;
           });
-          void refreshModelsAndRuntime();
+          if (ev.kind === "model" && pendingActivateModelId() === ev.id) {
+            setPendingActivateModelId(null);
+            void patchSettings((d) => {
+              d.models.provider = "local_llama";
+              d.models.active_model_id = ev.id;
+            });
+          } else {
+            void refreshModelsAndRuntime();
+          }
         } else if (ev.status === "cancelled") {
           setDownloads((prev) => {
             const next = { ...prev };
             delete next[ev.id];
             return next;
           });
+          if (pendingActivateModelId() === ev.id) {
+            setPendingActivateModelId(null);
+          }
         } else {
           setDownloads((prev) => ({ ...prev, [ev.id]: ev }));
         }
@@ -156,7 +196,10 @@ export function SettingsApp() {
     await refreshModelsAndRuntime();
   }
 
-  async function handleStartModelDownload(modelId: string) {
+  async function handleStartModelDownload(modelId: string, activateWhenReady = false) {
+    if (activateWhenReady) {
+      setPendingActivateModelId(modelId);
+    }
     setDownloads((prev) => ({
       ...prev,
       [modelId]: {
@@ -253,13 +296,17 @@ export function SettingsApp() {
     <div class="settings-shell">
       <aside class="settings-sidebar">
         <div>
-          <div class="brand-header">
-            <ItzamGlyph size={20} />
-            <div>
-              <div class="brand-title">Itzam</div>
-              <div class="brand-sub">v0.1.0 · GPLv3</div>
+          <button
+            type="button"
+            class={`brand-header brand-header-btn ${logoTapCount() > 0 ? "hint-active" : ""}`}
+            onClick={handleBrandClick}
+            aria-label="Itzam"
+          >
+            <ItzamWordmark height={24} />
+            <div class={`brand-sub ${logoTapCount() > 0 ? "brand-sub-hint" : ""}`}>
+              {brandSubText()}
             </div>
-          </div>
+          </button>
 
           <nav class="nav-list">
             <For each={navItems}>
@@ -345,6 +392,7 @@ export function SettingsApp() {
                   hw={hw}
                   runtime={runtime}
                   downloads={downloads}
+                  pendingActivateModelId={pendingActivateModelId}
                   patchSettings={patchSettings}
                   refreshModelsAndRuntime={refreshModelsAndRuntime}
                   onStartModelDownload={handleStartModelDownload}
@@ -569,6 +617,10 @@ export function SettingsApp() {
           )}
         </Show>
       </main>
+
+      <Show when={showLoreModal()}>
+        <ItzamLoreModal onClose={() => setShowLoreModal(false)} />
+      </Show>
     </div>
   );
 }

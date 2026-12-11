@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onMount } from "solid-js";
+import { For, Show, createMemo, createSignal, onMount } from "solid-js";
 import {
   CheckIcon,
   DownloadIcon,
@@ -26,9 +26,10 @@ interface ModelsTabProps {
   hw: () => HardwareRecommendation | null;
   runtime: () => ModelRuntimeInfo | null;
   downloads: () => Record<string, DownloadProgressEvent>;
+  pendingActivateModelId: () => string | null;
   patchSettings: (mutator: (draft: Settings) => void) => Promise<void>;
   refreshModelsAndRuntime: () => Promise<void>;
-  onStartModelDownload: (modelId: string) => Promise<void>;
+  onStartModelDownload: (modelId: string, activateWhenReady?: boolean) => Promise<void>;
   onCancelDownload: (id: string) => Promise<void>;
   onInstallRuntime: () => Promise<void>;
 }
@@ -146,6 +147,12 @@ export function ModelsTab(props: ModelsTabProps) {
 
   const serverLabel = (provider: "ollama" | "lm_studio") =>
     provider === "ollama" ? "Ollama" : "LM Studio";
+
+  const sortedCatalog = createMemo(() =>
+    [...props.catalog()].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }),
+    ),
+  );
 
   return (
     <>
@@ -340,33 +347,51 @@ export function ModelsTab(props: ModelsTabProps) {
         </div>
 
         <div class="model-list">
-          <For each={props.catalog()}>
+          <For each={sortedCatalog()}>
             {(m) => {
               const isActive = () =>
                 props.settings().models.provider === "local_llama" &&
                 props.settings().models.active_model_id === m.id;
+              const isReadyLocally = () => m.availability !== "not_downloaded";
               const isFav = () => props.settings().models.favorite_model_ids.includes(m.id);
               const isRecommended = () => props.hw()?.recommended_model_id === m.id;
               const dl = () => props.downloads()[m.id];
               const isDownloading = () => dl()?.status === "downloading";
+              const willActivate = () => props.pendingActivateModelId() === m.id;
               const isConfirmingDelete = () => confirmDeleteId() === m.id;
+
+              function activateModel() {
+                void props.patchSettings((d) => {
+                  d.models.provider = "local_llama";
+                  d.models.active_model_id = m.id;
+                });
+              }
+
+              function handleRowClick() {
+                if (isReadyLocally()) {
+                  activateModel();
+                } else if (!isDownloading()) {
+                  void props.onStartModelDownload(m.id, true);
+                }
+              }
 
               return (
                 <div
                   class={`model-row-card ${isActive() ? "selected" : ""}`}
-                  title={m.description}
-                  onClick={() =>
-                    void props.patchSettings((d) => {
-                      d.models.provider = "local_llama";
-                      d.models.active_model_id = m.id;
-                    })
+                  title={
+                    isReadyLocally()
+                      ? isActive()
+                        ? `${m.name} is your active model — ${m.description}`
+                        : `Click to switch to ${m.name} — ${m.description}`
+                      : `Click to download and activate ${m.name} (${m.size_label}) — ${m.description}`
                   }
+                  onClick={handleRowClick}
                 >
                   <div class="model-row">
                     <button
                       type="button"
                       class="star-btn"
-                      title="Favorite"
+                      title={isFav() ? "Remove from favorites" : "Add to favorites"}
                       style={{
                         color: isFav() ? "var(--accent)" : "var(--text-muted)",
                       }}
@@ -437,9 +462,24 @@ export function ModelsTab(props: ModelsTabProps) {
                             </div>
                           }
                         >
-                          <span class="model-ready-check" title="Downloaded locally">
-                            <CheckIcon />
-                          </span>
+                          <Show
+                            when={isActive()}
+                            fallback={
+                              <button
+                                type="button"
+                                class="btn btn-sm"
+                                title={`Switch active model to ${m.name}`}
+                                onClick={activateModel}
+                              >
+                                Use
+                              </button>
+                            }
+                          >
+                            <span class="badge green active-model-pill">
+                              <CheckIcon />
+                              <span>Active</span>
+                            </span>
+                          </Show>
                           <button
                             type="button"
                             class="icon-btn-sm danger-icon"
@@ -452,20 +492,35 @@ export function ModelsTab(props: ModelsTabProps) {
                       </Show>
 
                       <Show when={!isDownloading() && m.availability === "linked_external"}>
-                        <span
-                          class="badge green"
-                          title={m.local_path ?? "Linked external GGUF file (read-only)"}
+                        <Show
+                          when={isActive()}
+                          fallback={
+                            <button
+                              type="button"
+                              class="btn btn-sm"
+                              title={`Switch active model to linked ${m.name}`}
+                              onClick={activateModel}
+                            >
+                              Use
+                            </button>
+                          }
                         >
-                          {m.source_label}
-                        </span>
+                          <span
+                            class="badge green active-model-pill"
+                            title={m.local_path ?? "Linked external GGUF file (read-only)"}
+                          >
+                            <CheckIcon />
+                            <span>Active</span>
+                          </span>
+                        </Show>
                       </Show>
 
                       <Show when={!isDownloading() && m.availability === "not_downloaded"}>
                         <button
                           type="button"
                           class="circle-dl-btn"
-                          title={`Download ${m.name} (${m.size_label})`}
-                          onClick={() => void props.onStartModelDownload(m.id)}
+                          title={`Download & activate ${m.name} (${m.size_label})`}
+                          onClick={() => void props.onStartModelDownload(m.id, true)}
                         >
                           <DownloadIcon />
                         </button>
@@ -490,6 +545,7 @@ export function ModelsTab(props: ModelsTabProps) {
                               {" / "}
                               {formatBytes(dl()!.total_bytes)}
                             </Show>
+                            <Show when={willActivate()}> · Will activate when ready</Show>
                           </span>
                           <span>{Math.round(dl()!.percent)}%</span>
                         </div>
@@ -500,7 +556,7 @@ export function ModelsTab(props: ModelsTabProps) {
                           <button
                             type="button"
                             class="btn btn-sm"
-                            onClick={() => void props.onStartModelDownload(m.id)}
+                            onClick={() => void props.onStartModelDownload(m.id, true)}
                           >
                             Retry
                           </button>

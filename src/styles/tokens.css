@@ -8,7 +8,7 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  /* Dark Glass Palette (default, matching Superhuman Go / Superwhisper aesthetic) */
+  /* Dark Glass Palette with Maya Forest Jade (#2E6F40) accent */
   --bg-app: #141417;
   --bg-sidebar: #18181c;
   --bg-surface: rgba(29, 29, 33, 0.94);
@@ -26,15 +26,17 @@
   --text-secondary: #a1a1ad;
   --text-muted: #767684;
 
-  --accent: #a78bfa;
-  --accent-strong: #8b5cf6;
-  --accent-soft: rgba(167, 139, 250, 0.16);
-  --accent-green: #10b981;
-  --accent-green-soft: rgba(16, 185, 129, 0.16);
+  --accent: #52b770;
+  --accent-strong: #2e6f40;
+  --accent-hover: #38854e;
+  --accent-soft: rgba(46, 111, 64, 0.24);
+  --accent-border: rgba(82, 183, 112, 0.36);
+  --accent-green: #34d399;
+  --accent-green-soft: rgba(52, 211, 153, 0.16);
   --danger: #f87171;
 
   --diff-del: #8a8a96;
-  --diff-add: #b89aff;
+  --diff-add: #62c981;
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -69,15 +71,17 @@
   --text-secondary: #545463;
   --text-muted: #7e7e8f;
 
-  --accent: #7c3aed;
-  --accent-strong: #6d28d9;
-  --accent-soft: rgba(124, 58, 237, 0.12);
-  --accent-green: #059669;
-  --accent-green-soft: rgba(5, 150, 105, 0.13);
+  --accent: #2e6f40;
+  --accent-strong: #2e6f40;
+  --accent-hover: #245a33;
+  --accent-soft: rgba(46, 111, 64, 0.12);
+  --accent-border: rgba(46, 111, 64, 0.32);
+  --accent-green: #15803d;
+  --accent-green-soft: rgba(21, 128, 61, 0.12);
   --danger: #dc2626;
 
   --diff-del: #8a8a98;
-  --diff-add: #7c3aed;
+  --diff-add: #245a33;
 
   --shadow-overlay: 0 6px 14px rgba(15, 15, 28, 0.14), 0 1px 3px rgba(15, 15, 28, 0.08);
   --shadow-pill: 0 2px 8px rgba(15, 15, 28, 0.14), 0 1px 2px rgba(15, 15, 28, 0.08);
@@ -118,6 +122,6 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 1.5px solid var(--accent-border);
   outline-offset: 1px;
 }

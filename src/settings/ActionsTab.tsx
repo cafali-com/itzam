@@ -9,9 +9,9 @@ interface ActionsTabProps {
 
 const ICON_CHOICES = [
   { id: "custom", label: "Itzam Glyph" },
-  { id: "proofread", label: "Checkmark" },
-  { id: "rephrase", label: "Rephrase" },
-  { id: "shorten", label: "Scissors" },
+  { id: "proofread", label: "Grammar Check" },
+  { id: "rephrase", label: "Editorial Pen" },
+  { id: "shorten", label: "Condense" },
   { id: "translate", label: "Translate" },
 ];
 

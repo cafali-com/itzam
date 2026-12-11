@@ -24,9 +24,26 @@
 
 .brand-header {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 10px 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 6px 10px 16px;
+}
+
+.brand-header-btn {
+  width: 100%;
+  border-radius: 10px;
+  text-align: left;
+  transition: transform var(--dur-fast) var(--ease-snappy), opacity var(--dur-fast);
+}
+
+.brand-header-btn:active {
+  transform: scale(0.97);
+}
+
+.itzam-wordmark-svg {
+  display: block;
+  color: var(--text-primary);
 }
 
 .brand-title {
@@ -38,6 +55,12 @@
 .brand-sub {
   font-size: 11px;
   color: var(--text-muted);
+  transition: color var(--dur-fast);
+}
+
+.brand-sub-hint {
+  color: var(--accent);
+  font-weight: 500;
 }
 
 .nav-list {
@@ -279,7 +302,7 @@
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--accent-hover);
   border-color: transparent;
 }
 
@@ -818,7 +841,7 @@ button.stat-cell:hover {
 /* Superwhisper-style Compact Model Library Table */
 .model-table-header {
   display: grid;
-  grid-template-columns: 22px minmax(150px, 1fr) 92px 58px 72px;
+  grid-template-columns: 22px minmax(150px, 1fr) 92px 58px 98px;
   align-items: center;
   gap: 10px;
   padding: 2px 10px 8px;
@@ -851,7 +874,7 @@ button.stat-cell:hover {
 
 .model-row {
   display: grid;
-  grid-template-columns: 22px minmax(150px, 1fr) 92px 58px 72px;
+  grid-template-columns: 22px minmax(150px, 1fr) 92px 58px 98px;
   align-items: center;
   gap: 10px;
   padding: 9px 10px;
@@ -882,11 +905,9 @@ button.stat-cell:hover {
 }
 
 .model-family-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  font-size: 11.5px;
-  font-weight: 700;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -894,21 +915,32 @@ button.stat-cell:hover {
 }
 
 .model-family-icon.qwen {
-  background: rgba(124, 58, 237, 0.22);
-  color: #c4b5fd;
-  border: 1px solid rgba(167, 139, 250, 0.3);
+  background: rgba(97, 92, 237, 0.14);
+  border: 1px solid rgba(139, 123, 255, 0.28);
 }
 
 .model-family-icon.gemma {
-  background: rgba(16, 185, 129, 0.18);
-  color: #6ee7b7;
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: rgba(68, 110, 255, 0.13);
+  border: 1px solid rgba(110, 168, 255, 0.28);
 }
 
 .model-ready-check {
   color: var(--accent-green);
   display: inline-flex;
   align-items: center;
+}
+
+.active-model-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+.active-model-pill svg {
+  width: 12px;
+  height: 12px;
 }
 
 .circle-dl-btn {
@@ -959,7 +991,7 @@ button.stat-cell:hover {
   }
   .model-table-header,
   .model-row {
-    grid-template-columns: 20px minmax(120px, 1fr) 56px 64px;
+    grid-template-columns: 20px minmax(120px, 1fr) 56px 90px;
   }
   .model-col-meters {
     display: none;
@@ -1368,14 +1400,14 @@ button.app-chip:hover {
 
 .app-chip.scoped {
   background: var(--accent-soft);
-  border-color: rgba(167, 139, 250, 0.35);
+  border-color: var(--accent-border);
   color: var(--text-primary);
 }
 
 .app-chip.title-chip {
   padding-left: 9px;
   color: var(--accent);
-  border-color: rgba(167, 139, 250, 0.28);
+  border-color: var(--accent-border);
 }
 
 .app-chip-x {
@@ -1486,6 +1518,11 @@ button.app-chip:hover {
   color: var(--text-primary);
   font-size: 13px;
   padding: 6px 2px;
+  outline: none;
+}
+
+.picker-search-input:focus,
+.picker-search-input:focus-visible {
   outline: none;
 }
 
@@ -1701,7 +1738,7 @@ button.app-chip:hover {
 .scoped-rule-section {
   padding: 10px 16px;
   border-top: 1px solid var(--divider);
-  background: rgba(124, 58, 237, 0.04);
+  background: rgba(46, 111, 64, 0.08);
 }
 
 .scoped-toggle-link {
@@ -1763,4 +1800,156 @@ button.app-chip:hover {
   .picker-scope-btn {
     opacity: 1;
   }
+}
+
+/* Itzamná Triple-Click Lore Easter Egg Modal */
+.lore-modal {
+  max-width: 440px;
+  overflow: hidden;
+}
+
+.lore-close-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 4px 16px;
+}
+
+.lore-kicker {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+
+.lore-stage {
+  display: flex;
+  justify-content: center;
+  padding: 6px 16px 2px;
+}
+
+.lore-svg {
+  width: 260px;
+  height: 132px;
+  overflow: visible;
+}
+
+.lore-halo {
+  transform-origin: 130px 66px;
+  animation: lore-breathe 3.2s ease-in-out infinite;
+}
+
+.lore-ring {
+  transform-origin: 130px 66px;
+  animation: lore-spin 22s linear infinite;
+}
+
+.lore-fret {
+  opacity: 0;
+  animation: lore-fade 420ms ease-out 120ms forwards;
+}
+
+.lore-star {
+  opacity: 0;
+  animation: lore-twinkle 2.4s ease-in-out infinite;
+}
+.lore-star.s1 { animation-delay: 180ms; }
+.lore-star.s2 { animation-delay: 640ms; }
+.lore-star.s3 { animation-delay: 1050ms; }
+.lore-star.s4 { animation-delay: 420ms; }
+
+.lore-scroll-path {
+  stroke-dasharray: 104;
+  stroke-dashoffset: 104;
+  animation: lore-draw 920ms cubic-bezier(0.22, 0.85, 0.32, 1) 80ms forwards;
+}
+
+.lore-maya-bar {
+  transform-box: fill-box;
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  animation: lore-bar-slide 340ms cubic-bezier(0.2, 0.9, 0.25, 1) 760ms forwards;
+}
+
+.lore-maya-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0);
+  opacity: 0;
+  animation: lore-dot-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) 960ms forwards;
+}
+
+.lore-copy {
+  padding: 4px 22px 18px;
+  text-align: center;
+  animation: lore-fade-up 420ms ease-out 260ms both;
+}
+
+.lore-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.lore-subtitle {
+  margin: 3px 0 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.lore-text {
+  margin: 0 0 9px;
+  font-size: 12.8px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.lore-text:last-child {
+  margin-bottom: 0;
+}
+
+@keyframes lore-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes lore-bar-slide {
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes lore-dot-pop {
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes lore-breathe {
+  0%, 100% { transform: scale(0.96); opacity: 0.78; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+
+@keyframes lore-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes lore-fade {
+  to { opacity: 1; }
+}
+
+@keyframes lore-twinkle {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 0.95; }
+}
+
+@keyframes lore-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }

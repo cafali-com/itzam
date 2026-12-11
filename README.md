@@ -2,7 +2,7 @@
 
 **Itzam** *(named after Itzamná, Maya deity of wisdom and writing)* is a fast, 100% open-source, local-first writing assistant for macOS, Windows, and Linux.
 
-Select any text in any app to get an unobtrusive floating action menu — **Proofread**, **Rephrase**, **Shorten**, **Translate**, or custom **Rewrite** — with inline word diffs, follow-up **Describe changes** refinement, app-aware **Profiles**, and local GGUF inference via `llama-server`.
+Select any text in any app to get an unobtrusive floating action menu — **Fix Grammar**, **Refine**, **Concise**, **Translate**, or custom **Ask Itzam…** edits — with inline word diffs, follow-up **Tweak result…** refinement, app-aware **Profiles**, and local GGUF inference via `llama-server`.
 
 ## Tech Stack
 - **Shell & Native OS Integration**: Tauri v2 (Rust) — native macOS Accessibility/NSPanel, Omarchy/Arch Hyprland IPC, and Windows UIA/Win32

@@ -81,6 +81,14 @@
   color: var(--text-primary);
 }
 
+.rewrite-input:focus,
+.rewrite-input:focus-visible,
+.refine-input:focus,
+.refine-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 .rewrite-input::placeholder {
   color: var(--text-secondary);
 }

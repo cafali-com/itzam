@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 1;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -195,7 +195,7 @@ pub fn default_actions() -> Vec<WritingAction> {
     vec![
         WritingAction {
             id: "proofread".into(),
-            label: "Proofread".into(),
+            label: "Fix Grammar".into(),
             kind: ActionKind::Proofread,
             icon: "proofread".into(),
             prompt: "Fix spelling, grammar, and punctuation errors with minimal edits. Preserve the author's exact tone, meaning, and formatting.".into(),
@@ -204,16 +204,16 @@ pub fn default_actions() -> Vec<WritingAction> {
         },
         WritingAction {
             id: "rephrase".into(),
-            label: "Rephrase".into(),
+            label: "Refine".into(),
             kind: ActionKind::Rephrase,
             icon: "rephrase".into(),
-            prompt: "Rephrase the text to read more naturally, clearly, and smoothly while keeping the same meaning and tone.".into(),
+            prompt: "Refine the text to read more naturally, clearly, and smoothly while keeping the same meaning and tone.".into(),
             enabled: true,
             builtin: true,
         },
         WritingAction {
             id: "shorten".into(),
-            label: "Shorten".into(),
+            label: "Concise".into(),
             kind: ActionKind::Shorten,
             icon: "shorten".into(),
             prompt: "Make the text more concise and direct without losing key information.".into(),
@@ -315,13 +315,39 @@ pub fn settings_file_path(config_dir: &Path) -> PathBuf {
     config_dir.join("settings.json")
 }
 
+fn migrate_settings(settings: &mut Settings) -> bool {
+    let mut changed = false;
+    if settings.version < 2 {
+        for action in &mut settings.actions {
+            if !action.builtin {
+                continue;
+            }
+            match (action.id.as_str(), action.label.as_str()) {
+                ("proofread", "Proofread") => action.label = "Fix Grammar".into(),
+                ("rephrase", "Rephrase") => action.label = "Refine".into(),
+                ("shorten", "Shorten") => action.label = "Concise".into(),
+                _ => {}
+            }
+        }
+        settings.version = SETTINGS_SCHEMA_VERSION;
+        changed = true;
+    }
+    changed
+}
+
 pub fn load_settings(config_dir: &Path) -> Settings {
     let path = settings_file_path(config_dir);
     match fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str::<Settings>(&raw).unwrap_or_else(|err| {
-            log::warn!("Failed to parse settings.json, falling back to defaults: {err}");
-            Settings::default()
-        }),
+        Ok(raw) => {
+            let mut loaded = serde_json::from_str::<Settings>(&raw).unwrap_or_else(|err| {
+                log::warn!("Failed to parse settings.json, falling back to defaults: {err}");
+                Settings::default()
+            });
+            if migrate_settings(&mut loaded) {
+                let _ = save_settings(config_dir, &loaded);
+            }
+            loaded
+        }
         Err(_) => {
             let defaults = Settings::default();
             let _ = save_settings(config_dir, &defaults);
