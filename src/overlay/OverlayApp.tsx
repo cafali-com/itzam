@@ -14,6 +14,7 @@ import {
   ItzamGlyph,
   PauseBoxIcon,
 } from "../lib/icons";
+import { applyUiLanguage, localizeActionLabel, localizeProfileName, t } from "../i18n";
 import { api, applyTheme } from "../lib/ipc";
 import type {
   ContextProfile,
@@ -148,10 +149,12 @@ export function OverlayApp() {
     const loaded = await api.getSettings();
     setSettings(loaded);
     applyTheme(loaded.theme);
+    applyUiLanguage(loaded.general.ui_language);
 
     const unlistenSettings = await listen<Settings>("itzam://settings-updated", (e) => {
       setSettings(e.payload);
       applyTheme(e.payload.theme);
+      applyUiLanguage(e.payload.general.ui_language);
     });
 
     const unlistenSession = await listen<OverlaySessionPayload>("itzam://session", (e) => {
@@ -428,8 +431,9 @@ export function OverlayApp() {
           s.detected_language.suggested_translate_target
         : null;
 
+    const displayLabel = localizeActionLabel(action);
     const label =
-      action.kind === "translate" && targetLang ? `Translate → ${targetLang}` : action.label;
+      action.kind === "translate" && targetLang ? `${displayLabel} → ${targetLang}` : displayLabel;
 
     await executeRewrite({
       actionId: action.id,
@@ -539,7 +543,7 @@ export function OverlayApp() {
       <Show when={phase() === "pill"}>
         <button
           class="trigger-pill"
-          title="Open Itzam"
+          title={t("overlay.openTitle")}
           onMouseEnter={() => {
             void api.prewarmModel();
             if (settings()?.trigger.open_on_hover) {
@@ -559,14 +563,14 @@ export function OverlayApp() {
             <input
               class="rewrite-input"
               type="text"
-              placeholder="Ask Itzam…"
+              placeholder={t("overlay.askPlaceholder")}
               value={rewritePrompt()}
               onInput={(e) => setRewritePrompt(e.currentTarget.value)}
             />
             <button
               type="button"
               class={`icon-btn ${sidePanel() === "snooze" ? "active" : ""}`}
-              title="Snooze options"
+              title={t("overlay.snoozeTooltip")}
               onClick={() => {
                 setSubmenuIdx(0);
                 setSidePanel((p) => (p === "snooze" ? "none" : "snooze"));
@@ -588,7 +592,7 @@ export function OverlayApp() {
                   <span class="action-row-main">
                     <ActionIcon name={action.icon} />
                     <span class="action-label-wrap">
-                      {action.label}
+                      {localizeActionLabel(action)}
                       <Show when={action.kind === "translate"}>
                         <span class="action-sub-label">→ {translateSubtitle()}</span>
                       </Show>
@@ -603,7 +607,7 @@ export function OverlayApp() {
                       <button
                         type="button"
                         class="action-chevron"
-                        title="Choose language (→)"
+                        title={t("overlay.chooseLangTooltip")}
                         onClick={(ev) => {
                           ev.stopPropagation();
                           setSubmenuIdx(0);
@@ -621,7 +625,7 @@ export function OverlayApp() {
         </section>
 
         <Show when={sidePanel() === "snooze"}>
-          <aside class="hud-card side-submenu" role="menu" aria-label="Snooze options">
+          <aside class="hud-card side-submenu" role="menu" aria-label={t("overlay.snoozeTooltip")}>
             <button
               type="button"
               class={`submenu-item ${submenuIdx() === 0 ? "focused" : ""}`}
@@ -629,7 +633,7 @@ export function OverlayApp() {
               onClick={() => void api.snoozeGlobal(60)}
             >
               <ClockIcon />
-              <span>Snooze for 1 hour</span>
+              <span>{t("overlay.snooze1h")}</span>
             </button>
             <button
               type="button"
@@ -640,7 +644,7 @@ export function OverlayApp() {
               }
             >
               <PauseBoxIcon />
-              <span>Snooze on this app for 1 hour</span>
+              <span>{t("overlay.snoozeApp1h")}</span>
             </button>
             <button
               type="button"
@@ -649,7 +653,7 @@ export function OverlayApp() {
               onClick={() => void api.turnOffEverywhere()}
             >
               <BanIcon />
-              <span>Turn off everywhere</span>
+              <span>{t("overlay.turnOffEverywhere")}</span>
             </button>
           </aside>
         </Show>
@@ -679,7 +683,7 @@ export function OverlayApp() {
               <button
                 type="button"
                 class="icon-btn"
-                title="Back to actions (Backspace)"
+                title={t("overlay.backTooltip")}
                 onClick={returnToMenu}
               >
                 <ArrowLeftIcon />
@@ -692,13 +696,13 @@ export function OverlayApp() {
                     <button
                       type="button"
                       class={`profile-pill ${profileMenuOpen() ? "open" : ""}`}
-                      title="Switch context profile and re-run"
+                      title={t("overlay.switchProfileTooltip")}
                       onClick={(ev) => {
                         ev.stopPropagation();
                         setProfileMenuOpen((open) => !open);
                       }}
                     >
-                      <span>{prof().name}</span>
+                      <span>{localizeProfileName(prof())}</span>
                       <ChevronDownIcon />
                     </button>
 
@@ -706,7 +710,7 @@ export function OverlayApp() {
                       <div
                         class="profile-popover"
                         role="menu"
-                        aria-label="Switch context profile"
+                        aria-label={t("overlay.switchProfileTooltip")}
                         onClick={(ev) => ev.stopPropagation()}
                       >
                         <For each={enabledProfiles()}>
@@ -718,7 +722,7 @@ export function OverlayApp() {
                                 class={`profile-option ${selected() ? "selected" : ""}`}
                                 onClick={() => void switchProfileAndRerun(p)}
                               >
-                                <span class="profile-option-name">{p.name}</span>
+                                <span class="profile-option-name">{localizeProfileName(p)}</span>
                                 <Show when={selected()}>
                                   <CheckIcon />
                                 </Show>
@@ -739,14 +743,14 @@ export function OverlayApp() {
                   type="button"
                   class="diff-accept-btn"
                   disabled={isStreaming() || !suggestion()}
-                  title="Insert into active app / TUI via Cmd+V"
+                  title={t("overlay.acceptTooltip")}
                   onClick={() => {
                     const final = suggestion().trim();
                     if (!final) return;
                     void api.applySuggestion(final, true);
                   }}
                 >
-                  <span>Paste</span>
+                  <span>{t("overlay.paste")}</span>
                 </button>
               </Show>
               <button
@@ -755,8 +759,8 @@ export function OverlayApp() {
                 disabled={isStreaming() || !suggestion()}
                 title={
                   session()?.selection.is_editable
-                    ? "Accept & Replace (Enter)"
-                    : "Read-only field — Copy to Clipboard (Enter)"
+                    ? t("overlay.acceptTooltip")
+                    : t("overlay.copyTooltip")
                 }
                 onClick={() => void acceptSuggestion()}
               >
@@ -768,19 +772,19 @@ export function OverlayApp() {
                         <CheckIcon />
                       </Show>
                       <Show when={!session()?.selection.is_editable}>
-                        <span>Copy</span>
+                        <span>{t("overlay.copy")}</span>
                       </Show>
                     </>
                   }
                 >
                   <CheckIcon />
-                  <span>Copied!</span>
+                  <span>{t("overlay.copied")}</span>
                 </Show>
               </button>
               <button
                 type="button"
                 class="icon-btn"
-                title="Dismiss (Esc)"
+                title={t("overlay.dismissTooltip")}
                 onClick={() => {
                   clearCopiedTimer();
                   void api.hideOverlay();
@@ -800,7 +804,7 @@ export function OverlayApp() {
                 when={suggestion().length > 0}
                 fallback={
                   <span style={{ color: "var(--text-secondary)" }}>
-                    Thinking…
+                    {t("overlay.thinking")}
                     <span class="diff-streaming-dot" />
                   </span>
                 }
@@ -837,9 +841,7 @@ export function OverlayApp() {
             <input
               class="refine-input"
               type="text"
-              placeholder={
-                isTranslationRun() ? "Tweak translation (e.g. more casual)" : "Tweak result…"
-              }
+              placeholder={t("overlay.refinePlaceholder")}
               value={refinePrompt()}
               onInput={(e) => setRefinePrompt(e.currentTarget.value)}
             />

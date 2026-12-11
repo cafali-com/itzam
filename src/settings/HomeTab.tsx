@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { t } from "../i18n";
 import { CheckIcon, CopyIcon, TrashIcon } from "../lib/icons";
 import { api } from "../lib/ipc";
 import type {
@@ -23,7 +24,7 @@ function formatRelativeTime(iso: string): string {
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return "";
   const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 60) return "just now";
+  if (diffSec < 60) return t("home.justNow");
   const mins = Math.floor(diffSec / 60);
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
@@ -32,29 +33,29 @@ function formatRelativeTime(iso: string): string {
   return `${days}d ago`;
 }
 
-function dayGroupLabel(iso: string): "Today" | "Yesterday" | "Earlier" {
+function dayGroupKey(iso: string): "today" | "yesterday" | "earlier" {
   const d = new Date(iso);
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
-  const t = d.getTime();
-  if (t >= startOfToday) return "Today";
-  if (t >= startOfYesterday) return "Yesterday";
-  return "Earlier";
+  const ts = d.getTime();
+  if (ts >= startOfToday) return "today";
+  if (ts >= startOfYesterday) return "yesterday";
+  return "earlier";
 }
 
 function retentionSummary(val: Settings["general"]["history_retention"]): string {
   switch (val) {
     case "off":
-      return "History off";
+      return t("home.retentionOff");
     case "days1":
-      return "Kept 24 hours";
+      return t("home.retention1d");
     case "days5":
-      return "Kept 5 days";
+      return t("home.retention5d");
     case "days30":
-      return "Kept 30 days";
+      return t("home.retention30d");
     case "forever":
-      return "Kept forever";
+      return t("home.retentionForever");
   }
 }
 
@@ -73,15 +74,20 @@ export function HomeTab(props: HomeTabProps) {
 
   const groupedEntries = createMemo(() => {
     const groups: Array<{ label: string; items: HistoryEntry[] }> = [];
-    const map = new Map<string, HistoryEntry[]>();
+    const map = new Map<"today" | "yesterday" | "earlier", HistoryEntry[]>();
     for (const entry of props.history().entries) {
-      const label = dayGroupLabel(entry.created_at);
-      const list = map.get(label) ?? [];
+      const key = dayGroupKey(entry.created_at);
+      const list = map.get(key) ?? [];
       list.push(entry);
-      map.set(label, list);
+      map.set(key, list);
     }
-    for (const label of ["Today", "Yesterday", "Earlier"]) {
-      const items = map.get(label);
+    const order: Array<{ key: "today" | "yesterday" | "earlier"; label: string }> = [
+      { key: "today", label: t("home.today") },
+      { key: "yesterday", label: t("home.yesterday") },
+      { key: "earlier", label: t("home.earlier") },
+    ];
+    for (const { key, label } of order) {
+      const items = map.get(key);
       if (items && items.length > 0) {
         groups.push({ label, items });
       }
@@ -108,7 +114,7 @@ export function HomeTab(props: HomeTabProps) {
     <>
       <div class="page-header">
         <div>
-          <h1 class="page-title">Home</h1>
+          <h1 class="page-title">{t("home.title")}</h1>
         </div>
         <button
           type="button"
@@ -126,7 +132,7 @@ export function HomeTab(props: HomeTabProps) {
           class="stat-cell"
           onClick={() => props.onNavigate("general")}
         >
-          <span class="stat-label">Shortcut</span>
+          <span class="stat-label">{t("home.shortcut")}</span>
           <span class="stat-value mono">
             {props.settings().trigger.global_shortcut.replace("CommandOrControl", "⌘")}
           </span>
@@ -137,7 +143,7 @@ export function HomeTab(props: HomeTabProps) {
           class="stat-cell"
           onClick={() => props.onNavigate("models")}
         >
-          <span class="stat-label">Model</span>
+          <span class="stat-label">{t("home.model")}</span>
           <span class="stat-value">
             <span class={`status-dot ${props.runtime()?.status ?? "sleeping"}`} />
             {activeModelLabel()}
@@ -145,17 +151,19 @@ export function HomeTab(props: HomeTabProps) {
         </button>
 
         <div class="stat-cell">
-          <span class="stat-label">Stats</span>
+          <span class="stat-label">{t("home.stats")}</span>
           <span class="stat-value">
             <strong>{props.history().total_words.toLocaleString()}</strong>{" "}
-            <span class="stat-sub">words · {props.history().total_rewrites} fixes</span>
+            <span class="stat-sub">
+              {t("home.wordsFixes", { count: props.history().total_rewrites })}
+            </span>
           </span>
         </div>
       </div>
 
       {/* Recent Rewrites Feed */}
       <div class="home-feed-header">
-        <h2 class="home-feed-title">Recent Rewrites</h2>
+        <h2 class="home-feed-title">{t("home.recentRewrites")}</h2>
         <Show when={props.history().entries.length > 0}>
           <button
             type="button"
@@ -165,7 +173,7 @@ export function HomeTab(props: HomeTabProps) {
               props.onHistoryUpdated(cleared);
             }}
           >
-            Clear all
+            {t("home.clearAll")}
           </button>
         </Show>
       </div>
@@ -174,17 +182,14 @@ export function HomeTab(props: HomeTabProps) {
         when={props.settings().general.history_retention !== "off"}
         fallback={
           <div class="empty-card">
-            <div class="empty-card-title">History is paused</div>
-            <p class="empty-card-desc">
-              Local rewrite history is currently turned off for zero-persistence mode. You can turn on
-              automatic 24h, 5-day, or 30-day retention anytime in General &amp; Privacy.
-            </p>
+            <div class="empty-card-title">{t("home.historyPaused")}</div>
+            <p class="empty-card-desc">{t("home.historyPausedDesc")}</p>
             <button
               type="button"
               class="btn btn-sm"
               onClick={() => props.onNavigate("general")}
             >
-              Configure Retention
+              {t("home.configureRetention")}
             </button>
           </div>
         }
@@ -193,11 +198,11 @@ export function HomeTab(props: HomeTabProps) {
           when={groupedEntries().length > 0}
           fallback={
             <div class="empty-card">
-              <div class="empty-card-title">No rewrites yet</div>
+              <div class="empty-card-title">{t("home.noRewrites")}</div>
               <p class="empty-card-desc">
-                Select text in any app (or press{" "}
-                <span class="mono">{props.settings().trigger.global_shortcut}</span>) to proofread,
-                rephrase, shorten, or translate. Accepted edits will appear here locally.
+                {t("home.noRewritesDesc", {
+                  shortcut: props.settings().trigger.global_shortcut,
+                })}
               </p>
             </div>
           }
@@ -247,7 +252,7 @@ export function HomeTab(props: HomeTabProps) {
                           <Show when={isOpen()}>
                             <div class="history-diff-box">
                               <div class="history-diff-label">
-                                {entry.is_translation ? "Original" : "Changes"}
+                                {entry.is_translation ? t("home.original") : t("home.changes")}
                               </div>
                               <Show
                                 when={!entry.is_translation}
@@ -275,7 +280,7 @@ export function HomeTab(props: HomeTabProps) {
                           </Show>
 
                           <div class="history-meta">
-                            <span>{entry.app_name ?? entry.app_id ?? "Unknown app"}</span>
+                            <span>{entry.app_name ?? entry.app_id ?? t("home.unknownApp")}</span>
                             <span>·</span>
                             <span>{entry.action_label}</span>
                             <Show when={entry.profile_name !== "Default"}>

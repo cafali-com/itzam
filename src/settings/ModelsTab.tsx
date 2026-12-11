@@ -8,6 +8,7 @@ import {
   RefreshIcon,
   TrashIcon,
 } from "../lib/icons";
+import { t } from "../i18n";
 import { api } from "../lib/ipc";
 import type {
   CatalogModel,
@@ -34,11 +35,19 @@ interface ModelsTabProps {
   onInstallRuntime: () => Promise<void>;
 }
 
-const PROVIDERS: Array<{ id: ProviderKind; label: string; desc: string }> = [
-  { id: "local_llama", label: "Built-in", desc: "Private local GGUF via llama-server" },
-  { id: "ollama", label: "Ollama", desc: "Local Ollama server" },
-  { id: "lm_studio", label: "LM Studio", desc: "Local LM Studio server" },
-  { id: "open_ai_compatible", label: "BYOK API", desc: "Custom OpenAI-compatible endpoint" },
+const PROVIDERS: Array<{ id: ProviderKind; label: () => string; desc: () => string }> = [
+  {
+    id: "local_llama",
+    label: () => t("models.provider.local"),
+    desc: () => t("models.provider.localDesc"),
+  },
+  { id: "ollama", label: () => "Ollama", desc: () => t("models.provider.ollamaDesc") },
+  { id: "lm_studio", label: () => "LM Studio", desc: () => t("models.provider.lmStudioDesc") },
+  {
+    id: "open_ai_compatible",
+    label: () => t("models.provider.byok"),
+    desc: () => t("models.provider.byokDesc"),
+  },
 ];
 
 const DEFAULT_LOCAL_SERVER_URLS = new Set([
@@ -158,16 +167,16 @@ export function ModelsTab(props: ModelsTabProps) {
     <>
       <div class="page-header">
         <div>
-          <h1 class="page-title">Model Library</h1>
+          <h1 class="page-title">{t("models.title")}</h1>
           <p class="page-desc">
-            Local GGUF models via llama-server, external local servers, or BYOK endpoints.{" "}
+            {t("models.desc")}{" "}
             <Show when={props.hw()}>
-              {(h) => (
-                <>
-                  Detected {h().total_ram_gb} GB RAM — recommended tier:{" "}
-                  <strong>{h().tier_label}</strong>.
-                </>
-              )}
+              {(h) =>
+                t("models.detectedRam", {
+                  ram: h().total_ram_gb,
+                  tier: h().tier_label,
+                })
+              }
             </Show>
           </p>
         </div>
@@ -181,10 +190,10 @@ export function ModelsTab(props: ModelsTabProps) {
       <div class="section-card">
         <div class="section-header-row" style={{ "margin-bottom": "10px" }}>
           <h2 class="section-title" style={{ margin: 0 }}>
-            Inference Provider
+            {t("models.providerTitle")}
           </h2>
           <span class="setting-help">
-            {PROVIDERS.find((p) => p.id === props.settings().models.provider)?.desc}
+            {PROVIDERS.find((p) => p.id === props.settings().models.provider)?.desc()}
           </span>
         </div>
         <div class="provider-segmented" role="tablist">
@@ -218,7 +227,7 @@ export function ModelsTab(props: ModelsTabProps) {
                     })
                   }
                 >
-                  {p.label}
+                  {p.label()}
                 </button>
               );
             }}
@@ -234,7 +243,7 @@ export function ModelsTab(props: ModelsTabProps) {
             </div>
             <div class="form-grid">
               <label class="field-group">
-                <span class="field-label">Base URL</span>
+                <span class="field-label">{t("models.baseUrl")}</span>
                 <input
                   type="text"
                   class="text-input"
@@ -249,7 +258,7 @@ export function ModelsTab(props: ModelsTabProps) {
               </label>
 
               <label class="field-group">
-                <span class="field-label">Model Name</span>
+                <span class="field-label">{t("models.modelName")}</span>
                 <input
                   type="text"
                   class="text-input"
@@ -264,7 +273,7 @@ export function ModelsTab(props: ModelsTabProps) {
               </label>
 
               <label class="field-group field-span-2">
-                <span class="field-label">API Key</span>
+                <span class="field-label">{t("models.apiKey")}</span>
                 <div class="input-action-row">
                   <input
                     type={showApiKey() ? "text" : "password"}
@@ -283,7 +292,7 @@ export function ModelsTab(props: ModelsTabProps) {
                     class="btn"
                     onClick={() => setShowApiKey((v) => !v)}
                   >
-                    {showApiKey() ? "Hide" : "Show"}
+                    {showApiKey() ? t("models.hide") : t("models.show")}
                   </button>
                 </div>
               </label>
@@ -300,7 +309,7 @@ export function ModelsTab(props: ModelsTabProps) {
           <div class="provider-config">
             <div class="form-grid">
               <label class="field-group">
-                <span class="field-label">Server Base URL</span>
+                <span class="field-label">{t("models.serverBaseUrl")}</span>
                 <input
                   type="text"
                   class="text-input"
@@ -318,7 +327,7 @@ export function ModelsTab(props: ModelsTabProps) {
                 />
               </label>
               <label class="field-group">
-                <span class="field-label">Active Server Model</span>
+                <span class="field-label">{t("models.activeServerModel")}</span>
                 <input
                   type="text"
                   class="text-input"
@@ -340,10 +349,10 @@ export function ModelsTab(props: ModelsTabProps) {
       <div class="section-card" style={{ padding: "12px 10px" }}>
         <div class="model-table-header">
           <span />
-          <span>Model name</span>
-          <span class="model-col-meters">Speed / Quality</span>
-          <span class="model-col-size">Size</span>
-          <span style={{ "text-align": "right" }}>Status</span>
+          <span>{t("models.colName")}</span>
+          <span class="model-col-meters">{t("models.colMeters")}</span>
+          <span class="model-col-size">{t("models.colSize")}</span>
+          <span style={{ "text-align": "right" }}>{t("models.colStatus")}</span>
         </div>
 
         <div class="model-list">

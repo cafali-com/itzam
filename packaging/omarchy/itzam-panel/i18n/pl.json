@@ -1,0 +1,18 @@
+{
+  "tooltip": "Itzam — Lokalny asystent pisania",
+  "status.active": "AUTOWYŚWIETLANIE WŁ.",
+  "status.paused": "TYLKO SKRÓT",
+  "status.offline": "OFFLINE",
+  "row.autoShow": "Automatycznie pokazuj HUD",
+  "row.model": "Model",
+  "row.engine": "Silnik",
+  "row.shortcut": "Skrót",
+  "engine.ready": "Załadowany",
+  "engine.starting": "Uruchamianie…",
+  "engine.sleeping": "Uśpiony",
+  "engine.error": "Błąd",
+  "action.preview": "Podgląd nakładki HUD",
+  "action.unload": "Wyładuj lokalny model",
+  "action.settings": "Ustawienia",
+  "action.quit": "Zakończ Itzam"
+}

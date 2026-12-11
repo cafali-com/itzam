@@ -11,6 +11,12 @@ import {
   LanguagesNavIcon,
   ProfilesNavIcon,
 } from "../lib/icons";
+import {
+  UI_LANGUAGE_OPTIONS,
+  applyUiLanguage,
+  t,
+  type TranslationKey,
+} from "../i18n";
 import { api, applyTheme } from "../lib/ipc";
 import type {
   AccessibilityStatus,
@@ -22,6 +28,7 @@ import type {
   ModelRuntimeInfo,
   Settings,
   ThemeMode,
+  UiLanguageSetting,
 } from "../lib/types";
 import { ActionsTab } from "./ActionsTab";
 import { SUPPORTED_LANGUAGES } from "./constants";
@@ -118,6 +125,7 @@ export function SettingsApp() {
     ]);
     setSettings(s);
     applyTheme(s.theme);
+    applyUiLanguage(s.general.ui_language);
     setHistory(hist);
     setCatalog(c);
     setHw(h);
@@ -133,6 +141,7 @@ export function SettingsApp() {
     const unlistenSettings = await listen<Settings>("itzam://settings-updated", (e) => {
       setSettings(e.payload);
       applyTheme(e.payload.theme);
+      applyUiLanguage(e.payload.general.ui_language);
     });
 
     const unlistenHistory = await listen<HistoryStoreData>("itzam://history-updated", (e) => {
@@ -193,6 +202,7 @@ export function SettingsApp() {
     const saved = await api.updateSettings(next);
     setSettings(saved);
     applyTheme(saved.theme);
+    applyUiLanguage(saved.general.ui_language);
     await refreshModelsAndRuntime();
   }
 
@@ -274,22 +284,22 @@ export function SettingsApp() {
     }
   }
 
-  const navItems: Array<{ id: TabId; label: string; icon: () => JSX.Element }> = [
-    { id: "home", label: "Home", icon: HomeNavIcon },
-    { id: "models", label: "Models", icon: CpuNavIcon },
-    { id: "profiles", label: "Profiles", icon: ProfilesNavIcon },
-    { id: "languages", label: "Languages", icon: LanguagesNavIcon },
-    { id: "actions", label: "Actions", icon: ActionsNavIcon },
-    { id: "appearance", label: "Appearance", icon: AppearanceNavIcon },
-    { id: "general", label: "General & Privacy", icon: GeneralNavIcon },
+  const navItems: Array<{ id: TabId; labelKey: TranslationKey; icon: () => JSX.Element }> = [
+    { id: "home", labelKey: "nav.home", icon: HomeNavIcon },
+    { id: "models", labelKey: "nav.models", icon: CpuNavIcon },
+    { id: "profiles", labelKey: "nav.profiles", icon: ProfilesNavIcon },
+    { id: "languages", labelKey: "nav.languages", icon: LanguagesNavIcon },
+    { id: "actions", labelKey: "nav.actions", icon: ActionsNavIcon },
+    { id: "appearance", labelKey: "nav.appearance", icon: AppearanceNavIcon },
+    { id: "general", labelKey: "nav.general", icon: GeneralNavIcon },
   ];
 
   const runtimeLabel = () => {
     const status = runtime()?.status;
-    if (status === "ready") return "Model Loaded";
-    if (status === "starting") return "Waking…";
-    if (status === "error") return "Runtime Error";
-    return "Sleeping · 0 MB";
+    if (status === "ready") return t("sidebar.runtimeLoaded");
+    if (status === "starting") return t("sidebar.runtimeWaking");
+    if (status === "error") return t("sidebar.runtimeError");
+    return t("sidebar.runtimeSleeping");
   };
 
   return (
@@ -317,7 +327,7 @@ export function SettingsApp() {
                   onClick={() => setTab(item.id)}
                 >
                   <span class="nav-item-icon">{item.icon()}</span>
-                  <span class="nav-item-label">{item.label}</span>
+                  <span class="nav-item-label">{t(item.labelKey)}</span>
                 </button>
               )}
             </For>
@@ -340,18 +350,19 @@ export function SettingsApp() {
                   setRuntime(await api.getRuntimeInfo());
                 }}
               >
-                Unload
+                {t("sidebar.unload")}
               </button>
             </Show>
           </div>
           <button type="button" class="btn" onClick={() => void api.openDemoOverlay()}>
-            Preview Overlay HUD
+            {t("sidebar.previewHud")}
           </button>
         </div>
       </aside>
 
       <main class="settings-main">
-        <Show when={settings()}>
+        <div class="settings-content">
+          <Show when={settings()}>
           {(s) => (
             <>
               <Show when={!s().general.onboarding_completed}>
@@ -414,16 +425,13 @@ export function SettingsApp() {
               <Show when={tab() === "languages"}>
                 <div class="page-header">
                   <div>
-                    <h1 class="page-title">Languages & Translation</h1>
-                    <p class="page-desc">
-                      Select the languages you write in to make local language detection faster and
-                      more accurate.
-                    </p>
+                    <h1 class="page-title">{t("languages.title")}</h1>
+                    <p class="page-desc">{t("languages.desc")}</p>
                   </div>
                 </div>
 
                 <div class="section-card">
-                  <h2 class="section-title">Preferred Writing Languages</h2>
+                  <h2 class="section-title">{t("languages.preferredTitle")}</h2>
                   <div class="chip-group">
                     <For each={SUPPORTED_LANGUAGES}>
                       {(lang) => {
@@ -450,13 +458,11 @@ export function SettingsApp() {
                 </div>
 
                 <div class="section-card">
-                  <h2 class="section-title">1-Click Translate Behavior</h2>
+                  <h2 class="section-title">{t("languages.translateTitle")}</h2>
                   <div class="setting-row">
                     <div>
-                      <div class="setting-label">Primary Language</div>
-                      <div class="setting-help">
-                        Auto-flip target when writing in secondary language.
-                      </div>
+                      <div class="setting-label">{t("languages.primary")}</div>
+                      <div class="setting-help">{t("languages.primaryHelp")}</div>
                     </div>
                     <select
                       class="select-input"
@@ -475,10 +481,8 @@ export function SettingsApp() {
 
                   <div class="setting-row">
                     <div>
-                      <div class="setting-label">Secondary Language</div>
-                      <div class="setting-help">
-                        Auto-flip target when writing in primary language.
-                      </div>
+                      <div class="setting-label">{t("languages.secondary")}</div>
+                      <div class="setting-help">{t("languages.secondaryHelp")}</div>
                     </div>
                     <select
                       class="select-input"
@@ -497,10 +501,8 @@ export function SettingsApp() {
 
                   <div class="setting-row">
                     <div>
-                      <div class="setting-label">Always Translate To (Override)</div>
-                      <div class="setting-help">
-                        Leave on Auto-Flip to switch between Primary and Secondary automatically.
-                      </div>
+                      <div class="setting-label">{t("languages.alwaysTo")}</div>
+                      <div class="setting-help">{t("languages.alwaysToHelp")}</div>
                     </div>
                     <select
                       class="select-input"
@@ -512,8 +514,10 @@ export function SettingsApp() {
                       }
                     >
                       <option value="">
-                        Auto-Flip ({s().languages.primary_language} ↔{" "}
-                        {s().languages.secondary_language})
+                        {t("languages.autoFlip", {
+                          primary: s().languages.primary_language,
+                          secondary: s().languages.secondary_language,
+                        })}
                       </option>
                       <For each={SUPPORTED_LANGUAGES}>
                         {(l) => <option value={l}>{l}</option>}
@@ -523,9 +527,9 @@ export function SettingsApp() {
                 </div>
 
                 <div class="section-card">
-                  <h2 class="section-title">Pinned Translate Submenu Languages</h2>
+                  <h2 class="section-title">{t("languages.pinnedTitle")}</h2>
                   <p class="setting-help" style={{ "margin-top": 0, "margin-bottom": "10px" }}>
-                    Languages shown when expanding the Translate submenu (›) in the overlay HUD.
+                    {t("languages.pinnedHelp")}
                   </p>
                   <div class="chip-group">
                     <For each={SUPPORTED_LANGUAGES}>
@@ -560,20 +564,16 @@ export function SettingsApp() {
               <Show when={tab() === "appearance"}>
                 <div class="page-header">
                   <div>
-                    <h1 class="page-title">Appearance</h1>
-                    <p class="page-desc">
-                      Zero-runtime CSS design tokens with System, Dark, and Light themes.
-                    </p>
+                    <h1 class="page-title">{t("appearance.title")}</h1>
+                    <p class="page-desc">{t("appearance.desc")}</p>
                   </div>
                 </div>
 
                 <div class="section-card">
                   <div class="setting-row">
                     <div>
-                      <div class="setting-label">Theme</div>
-                      <div class="setting-help">
-                        Defaults to Dark Glass matching the floating HUD.
-                      </div>
+                      <div class="setting-label">{t("appearance.theme")}</div>
+                      <div class="setting-help">{t("appearance.themeHelp")}</div>
                     </div>
                     <div class="chip-group">
                       <For each={["dark", "light", "system"] as ThemeMode[]}>
@@ -587,11 +587,34 @@ export function SettingsApp() {
                               })
                             }
                           >
-                            {mode[0].toUpperCase() + mode.slice(1)}
+                            {t(`appearance.${mode}` as TranslationKey)}
                           </button>
                         )}
                       </For>
                     </div>
+                  </div>
+
+                  <div class="setting-row">
+                    <div>
+                      <div class="setting-label">{t("appearance.uiLanguage")}</div>
+                      <div class="setting-help">{t("appearance.uiLanguageHelp")}</div>
+                    </div>
+                    <select
+                      class="select-input"
+                      value={s().general.ui_language ?? "system"}
+                      onChange={(e) => {
+                        const val = e.currentTarget.value as UiLanguageSetting;
+                        applyUiLanguage(val);
+                        void patchSettings((d) => {
+                          d.general.ui_language = val;
+                        });
+                      }}
+                    >
+                      <option value="system">{t("appearance.systemAuto")}</option>
+                      <For each={UI_LANGUAGE_OPTIONS}>
+                        {(opt) => <option value={opt.value}>{opt.label}</option>}
+                      </For>
+                    </select>
                   </div>
                 </div>
               </Show>
@@ -608,6 +631,7 @@ export function SettingsApp() {
                   onSettingsUpdated={(saved) => {
                     setSettings(saved);
                     applyTheme(saved.theme);
+                    applyUiLanguage(saved.general.ui_language);
                   }}
                   onRequestAccessibility={handleRequestAccessibility}
                   onRefreshAccessibility={refreshAccessibility}
@@ -615,7 +639,8 @@ export function SettingsApp() {
               </Show>
             </>
           )}
-        </Show>
+          </Show>
+        </div>
       </main>
 
       <Show when={showLoreModal()}>

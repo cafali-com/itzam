@@ -1,0 +1,18 @@
+{
+  "tooltip": "Itzam — Lokale schrijfassistent",
+  "status.active": "AUTO-WEERGAVE AAN",
+  "status.paused": "ALLEEN SNELTOETS",
+  "status.offline": "OFFLINE",
+  "row.autoShow": "HUD automatisch tonen",
+  "row.model": "Model",
+  "row.engine": "Engine",
+  "row.shortcut": "Sneltoets",
+  "engine.ready": "Geladen",
+  "engine.starting": "Starten…",
+  "engine.sleeping": "In slaapstand",
+  "engine.error": "Fout",
+  "action.preview": "Overlay-HUD voorvertonen",
+  "action.unload": "Lokaal model ontladen",
+  "action.settings": "Instellingen",
+  "action.quit": "Itzam afsluiten"
+}

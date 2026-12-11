@@ -1,4 +1,5 @@
 import { For, Show, createSignal, onCleanup } from "solid-js";
+import { t, type TranslationKey } from "../i18n";
 import { AppsGridIcon, FolderIcon, RefreshIcon } from "../lib/icons";
 import { api } from "../lib/ipc";
 import type {
@@ -23,7 +24,13 @@ interface GeneralTabProps {
   onRefreshAccessibility: () => Promise<void>;
 }
 
-const DEFAULT_SHORTCUT = "CommandOrControl+Shift+G";
+const RETENTION_KEYS: Record<HistoryRetention, TranslationKey> = {
+  off: "retention.off",
+  days1: "retention.days1",
+  days5: "retention.days5",
+  days30: "retention.days30",
+  forever: "retention.forever",
+};
 
 function normalizeKeyForTauri(ev: KeyboardEvent): string | null {
   const code = ev.code;
@@ -150,27 +157,26 @@ export function GeneralTab(props: GeneralTabProps) {
     }
   }
 
+  const defaultShortcut = () =>
+    props.ax()?.platform === "linux-hyprland" ? "Super+Shift+R" : "CommandOrControl+Shift+G";
+
   return (
     <>
       <div class="page-header">
         <div>
-          <h1 class="page-title">General, Permissions & Logs</h1>
-          <p class="page-desc">
-            Zero-text-persistence privacy guarantee: your writing is never saved to disk or logs.
-          </p>
+          <h1 class="page-title">{t("general.title")}</h1>
+          <p class="page-desc">{t("general.desc")}</p>
         </div>
       </div>
 
       {/* Global Shortcut */}
       <div class="section-card">
-        <h2 class="section-title">Global Shortcut</h2>
+        <h2 class="section-title">{t("general.shortcutSection")}</h2>
 
         <div class="setting-row">
           <div style={{ flex: "1" }}>
-            <div class="setting-label">Open Action Menu Anywhere</div>
-            <div class="setting-help">
-              Works in any app — including read-only views and Linux Wayland.
-            </div>
+            <div class="setting-label">{t("general.shortcutLabel")}</div>
+            <div class="setting-help">{t("general.shortcutHelp")}</div>
           </div>
 
           <div class="row-actions">
@@ -193,21 +199,21 @@ export function GeneralTab(props: GeneralTabProps) {
                     onInput={(e) => setManualValue(e.currentTarget.value)}
                   />
                   <button type="submit" class="btn btn-sm btn-primary">
-                    Save
+                    {t("general.save")}
                   </button>
                   <button
                     type="button"
                     class="btn btn-sm"
                     onClick={() => setManualEditing(false)}
                   >
-                    Cancel
+                    {t("general.cancel")}
                   </button>
                 </form>
               }
             >
               <kbd class={`kbd-chip ${recording() ? "recording" : ""}`}>
                 {recording()
-                  ? "Press shortcut… (Esc to cancel)"
+                  ? t("general.pressShortcut")
                   : props.settings().trigger.global_shortcut}
               </kbd>
               <button
@@ -215,7 +221,7 @@ export function GeneralTab(props: GeneralTabProps) {
                 class={`btn btn-sm ${recording() ? "btn-primary" : ""}`}
                 onClick={() => (recording() ? stopRecording() : startRecording())}
               >
-                {recording() ? "Listening…" : "Record"}
+                {recording() ? t("general.listening") : t("general.record")}
               </button>
               <button
                 type="button"
@@ -226,15 +232,15 @@ export function GeneralTab(props: GeneralTabProps) {
                   setManualEditing(true);
                 }}
               >
-                Edit
+                {t("general.edit")}
               </button>
-              <Show when={props.settings().trigger.global_shortcut !== DEFAULT_SHORTCUT}>
+              <Show when={props.settings().trigger.global_shortcut !== defaultShortcut()}>
                 <button
                   type="button"
                   class="btn btn-sm"
-                  onClick={() => void applyShortcut(DEFAULT_SHORTCUT)}
+                  onClick={() => void applyShortcut(defaultShortcut())}
                 >
-                  Reset
+                  {t("general.reset")}
                 </button>
               </Show>
             </Show>
@@ -255,14 +261,12 @@ export function GeneralTab(props: GeneralTabProps) {
 
       {/* Trigger & Startup */}
       <div class="section-card">
-        <h2 class="section-title">Trigger & Startup</h2>
+        <h2 class="section-title">{t("general.triggerSection")}</h2>
 
         <div class="setting-row">
           <div>
-            <div class="setting-label">Enable Itzam Triggers</div>
-            <div class="setting-help">
-              Master switch for selection triggers (re-enable here if you turned off everywhere).
-            </div>
+            <div class="setting-label">{t("general.enableTriggers")}</div>
+            <div class="setting-help">{t("general.enableTriggersHelp")}</div>
           </div>
           <input
             type="checkbox"
@@ -277,10 +281,8 @@ export function GeneralTab(props: GeneralTabProps) {
 
         <div class="setting-row">
           <div>
-            <div class="setting-label">Auto-show Pill on Editable Text Selection</div>
-            <div class="setting-help">
-              Show the small floating button when selecting editable text.
-            </div>
+            <div class="setting-label">{t("general.autoEditable")}</div>
+            <div class="setting-help">{t("general.autoEditableHelp")}</div>
           </div>
           <input
             type="checkbox"
@@ -295,10 +297,8 @@ export function GeneralTab(props: GeneralTabProps) {
 
         <div class="setting-row">
           <div>
-            <div class="setting-label">Auto-show Pill on Read-Only Text Too</div>
-            <div class="setting-help">
-              Also show the pill on webpages and PDFs (accept button switches to Copy).
-            </div>
+            <div class="setting-label">{t("general.autoReadOnly")}</div>
+            <div class="setting-help">{t("general.autoReadOnlyHelp")}</div>
           </div>
           <input
             type="checkbox"
@@ -313,10 +313,8 @@ export function GeneralTab(props: GeneralTabProps) {
 
         <div class="setting-row">
           <div>
-            <div class="setting-label">Open Action Menu on Pill Hover</div>
-            <div class="setting-help">
-              Off by default so passing over the pill never interrupts typing.
-            </div>
+            <div class="setting-label">{t("general.openOnHover")}</div>
+            <div class="setting-help">{t("general.openOnHoverHelp")}</div>
           </div>
           <input
             type="checkbox"
@@ -331,10 +329,8 @@ export function GeneralTab(props: GeneralTabProps) {
 
         <div class="setting-row">
           <div>
-            <div class="setting-label">Launch at Login</div>
-            <div class="setting-help">
-              Start Itzam silently in your menu bar / system tray on startup.
-            </div>
+            <div class="setting-label">{t("general.launchAtLogin")}</div>
+            <div class="setting-help">{t("general.launchAtLoginHelp")}</div>
             <Show when={autostartFeedback()}>
               {(msg) => <div class="inline-error-text">{msg()}</div>}
             </Show>
@@ -349,9 +345,11 @@ export function GeneralTab(props: GeneralTabProps) {
         <div class="setting-row" style={{ "flex-direction": "column", "align-items": "stretch" }}>
           <div class="setting-row" style={{ padding: 0, "border-bottom": "none" }}>
             <div style={{ flex: "1", "min-width": "0" }}>
-              <div class="setting-label">Ignored Apps (Auto-Popup Suppressed)</div>
+              <div class="setting-label">{t("general.ignoredApps")}</div>
               <div class="setting-help">
-                Auto-popup stays quiet here; global shortcut ({props.settings().trigger.global_shortcut}) still works everywhere including Ghostty / terminals via silent clipboard fallback.
+                {t("general.ignoredAppsHelp", {
+                  shortcut: props.settings().trigger.global_shortcut,
+                })}
               </div>
             </div>
             <button
@@ -360,7 +358,7 @@ export function GeneralTab(props: GeneralTabProps) {
               onClick={() => setPickingIgnoredApps(true)}
             >
               <AppsGridIcon />
-              <span>Pick Apps…</span>
+              <span>{t("general.pickApps")}</span>
             </button>
           </div>
           <Show when={props.settings().trigger.ignored_apps.length > 0}>
@@ -413,14 +411,16 @@ export function GeneralTab(props: GeneralTabProps) {
 
       {/* Permissions & Logging */}
       <div class="section-card">
-        <h2 class="section-title">Permissions & Operational Logging</h2>
+        <h2 class="section-title">{t("general.permissionsSection")}</h2>
 
         <div class="setting-row">
           <div style={{ flex: "1" }}>
             <div class="model-name-line">
-              <span class="setting-label">Accessibility ({props.ax()?.platform ?? "unknown"})</span>
+              <span class="setting-label">
+                {t("general.accessibility", { platform: props.ax()?.platform ?? "unknown" })}
+              </span>
               <span class={`badge ${props.ax()?.granted ? "green" : ""}`}>
-                {props.ax()?.granted ? "Granted" : "Needs Permission"}
+                {props.ax()?.granted ? t("general.granted") : t("general.needsPermission")}
               </span>
             </div>
             <div class="setting-help">{props.ax()?.instructions}</div>
@@ -440,7 +440,7 @@ export function GeneralTab(props: GeneralTabProps) {
                   }
                 }}
               >
-                Install Hyprland Config
+                {t("general.installHyprland")}
               </button>
             </Show>
             <Show when={!props.ax()?.granted && props.ax()?.platform === "macos"}>
@@ -450,7 +450,7 @@ export function GeneralTab(props: GeneralTabProps) {
                 disabled={axBusy()}
                 onClick={() => void handleRequestPermission()}
               >
-                Request Permission
+                {t("onboarding.requestPerm")}
               </button>
             </Show>
             <Show when={props.ax()?.platform === "macos"}>
@@ -459,7 +459,7 @@ export function GeneralTab(props: GeneralTabProps) {
                 class="btn btn-sm"
                 onClick={() => void api.openAccessibilitySettings()}
               >
-                Open System Settings
+                {t("onboarding.openSysSettings")}
               </button>
             </Show>
             <button
@@ -478,11 +478,8 @@ export function GeneralTab(props: GeneralTabProps) {
 
         <div class="setting-row">
           <div>
-            <div class="setting-label">Local Rewrite History</div>
-            <div class="setting-help">
-              Stored locally on your device for the Home screen; expired entries are automatically
-              deleted. Operational logs never contain user text.
-            </div>
+            <div class="setting-label">{t("general.localHistory")}</div>
+            <div class="setting-help">{t("general.localHistoryHelp")}</div>
           </div>
           <div class="row-actions">
             <select
@@ -495,7 +492,7 @@ export function GeneralTab(props: GeneralTabProps) {
               }
             >
               <For each={HISTORY_RETENTION_OPTIONS}>
-                {(opt) => <option value={opt.value}>{opt.label}</option>}
+                {(opt) => <option value={opt.value}>{t(RETENTION_KEYS[opt.value])}</option>}
               </For>
             </select>
             <button
@@ -503,17 +500,15 @@ export function GeneralTab(props: GeneralTabProps) {
               class="btn btn-sm"
               onClick={() => void api.clearHistory()}
             >
-              Clear
+              {t("general.clear")}
             </button>
           </div>
         </div>
 
         <div class="setting-row">
           <div>
-            <div class="setting-label">Log Verbosity</div>
-            <div class="setting-help">
-              Operational diagnostics only — zero user text is ever written.
-            </div>
+            <div class="setting-label">{t("general.logVerbosity")}</div>
+            <div class="setting-help">{t("general.logVerbosityHelp")}</div>
           </div>
           <select
             class="select-input"
@@ -534,9 +529,9 @@ export function GeneralTab(props: GeneralTabProps) {
 
         <div class="setting-row">
           <div style={{ flex: "1", "min-width": "0" }}>
-            <div class="setting-label">Operational Logs Folder</div>
+            <div class="setting-label">{t("general.logsFolder")}</div>
             <div class="setting-help mono" style={{ "word-break": "break-all" }}>
-              {props.logDir() || "Loading…"}
+              {props.logDir() || t("general.loading")}
             </div>
           </div>
           <button
@@ -545,7 +540,7 @@ export function GeneralTab(props: GeneralTabProps) {
             onClick={() => void api.openLogDir()}
           >
             <FolderIcon />
-            <span>Open Logs Folder</span>
+            <span>{t("general.openLogsFolder")}</span>
           </button>
         </div>
       </div>

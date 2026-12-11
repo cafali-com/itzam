@@ -2,6 +2,7 @@ pub mod ai;
 pub mod apps;
 pub mod commands;
 pub mod history;
+pub mod i18n;
 pub mod language;
 pub mod logging;
 pub mod platform;
@@ -783,15 +784,17 @@ pub fn run() {
                 }
             }
 
-            // Build system tray / menu bar menu
+            // Build system tray / menu bar menu (localized to active UI language)
+            let tray_locale = crate::i18n::resolve_ui_locale(&initial_settings.general.ui_language);
+            let tl = crate::i18n::tray_labels(tray_locale);
             let open_settings =
-                MenuItem::with_id(app, "open_settings", "Open Settings…", true, None::<&str>)?;
+                MenuItem::with_id(app, "open_settings", tl.open_settings, true, None::<&str>)?;
             let preview_overlay =
-                MenuItem::with_id(app, "preview_overlay", "Preview Overlay HUD", true, None::<&str>)?;
+                MenuItem::with_id(app, "preview_overlay", tl.preview_overlay, true, None::<&str>)?;
             let unload_model =
-                MenuItem::with_id(app, "unload_model", "Unload Local Model", true, None::<&str>)?;
+                MenuItem::with_id(app, "unload_model", tl.unload_model, true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Itzam", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", tl.quit, true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
                 &[&open_settings, &preview_overlay, &unload_model, &sep, &quit],
@@ -799,7 +802,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::with_id("itzam-tray")
                 .menu(&menu)
-                .tooltip("Itzam — Local Writing Assistant")
+                .tooltip(tl.tooltip)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open_settings" => {
                         if let Some(win) = app.get_webview_window("settings") {
@@ -848,7 +851,7 @@ pub fn run() {
             if !crate::platform::linux::has_omarchy_panel_plugin() {
                 let initial_rgb = crate::platform::linux::detect_tray_icon_rgb();
                 tray_builder = tray_builder
-                    .title("Itzam — Local Writing Assistant")
+                    .title(tl.tooltip)
                     .icon(tint_template_image(&tray_icon, initial_rgb));
                 let tray = tray_builder.build(app)?;
 

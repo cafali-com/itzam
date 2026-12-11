@@ -1,0 +1,18 @@
+{
+  "tooltip": "Itzam — ローカル文章アシスタント",
+  "status.active": "自動表示 オン",
+  "status.paused": "ショートカットのみ",
+  "status.offline": "オフライン",
+  "row.autoShow": "HUD を自動表示",
+  "row.model": "モデル",
+  "row.engine": "エンジン",
+  "row.shortcut": "ショートカット",
+  "engine.ready": "読み込み済み",
+  "engine.starting": "起動中…",
+  "engine.sleeping": "スリープ中",
+  "engine.error": "エラー",
+  "action.preview": "オーバーレイ HUD をプレビュー",
+  "action.unload": "ローカルモデルをアンロード",
+  "action.settings": "設定",
+  "action.quit": "Itzam を終了"
+}

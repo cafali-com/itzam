@@ -1,4 +1,19 @@
 export type ThemeMode = "system" | "dark" | "light";
+export type UiLocale =
+  | "en"
+  | "es"
+  | "pt"
+  | "de"
+  | "fr"
+  | "it"
+  | "ja"
+  | "zh-CN"
+  | "ko"
+  | "hi"
+  | "nl"
+  | "ru"
+  | "pl";
+export type UiLanguageSetting = "system" | UiLocale;
 export type HistoryRetention = "off" | "days1" | "days5" | "days30" | "forever";
 export type ActionKind = "proofread" | "rephrase" | "shorten" | "translate" | "custom";
 export type ProviderKind = "local_llama" | "ollama" | "lm_studio" | "open_ai_compatible";
@@ -81,6 +96,7 @@ export interface Settings {
     log_level: string;
     onboarding_completed: boolean;
     history_retention: HistoryRetention;
+    ui_language?: UiLanguageSetting;
   };
 }
 

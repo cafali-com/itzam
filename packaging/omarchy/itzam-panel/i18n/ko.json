@@ -1,0 +1,18 @@
+{
+  "tooltip": "Itzam — 로컬 글쓰기 도우미",
+  "status.active": "자동 표시 켜짐",
+  "status.paused": "단축키 전용",
+  "status.offline": "오프라인",
+  "row.autoShow": "HUD 자동 표시",
+  "row.model": "모델",
+  "row.engine": "엔진",
+  "row.shortcut": "단축키",
+  "engine.ready": "로드됨",
+  "engine.starting": "시작 중…",
+  "engine.sleeping": "대기 중",
+  "engine.error": "오류",
+  "action.preview": "오버레이 HUD 미리보기",
+  "action.unload": "로컬 모델 언로드",
+  "action.settings": "설정",
+  "action.quit": "Itzam 종료"
+}

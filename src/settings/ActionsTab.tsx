@@ -1,4 +1,5 @@
 import { For, Show, createSignal } from "solid-js";
+import { localizeActionLabel, t } from "../i18n";
 import { ActionIcon, ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "../lib/icons";
 import type { Settings, WritingAction } from "../lib/types";
 
@@ -124,30 +125,27 @@ export function ActionsTab(props: ActionsTabProps) {
     <>
       <div class="page-header">
         <div>
-          <h1 class="page-title">Action Menu</h1>
-          <p class="page-desc">
-            Data-driven actions shown in the floating overlay HUD. Add custom prompts, reorder, or
-            toggle actions.
-          </p>
+          <h1 class="page-title">{t("actions.title")}</h1>
+          <p class="page-desc">{t("actions.desc")}</p>
         </div>
         <button type="button" class="btn btn-primary" onClick={startCreate}>
           <PlusIcon />
-          <span>New Action</span>
+          <span>{t("actions.newAction")}</span>
         </button>
       </div>
 
       {/* Add Custom Action Form */}
       <Show when={creating()}>
         <form class="section-card editor-card" onSubmit={submitCreate}>
-          <h2 class="section-title">New Custom Action</h2>
+          <h2 class="section-title">{t("actions.newCustomTitle")}</h2>
           <div class="form-grid">
             <label class="field-group">
-              <span class="field-label">Action Label *</span>
+              <span class="field-label">{t("actions.labelField")}</span>
               <input
                 type="text"
                 class="text-input"
                 required
-                placeholder="e.g. Make Friendly, Bullet Points"
+                placeholder={t("actions.labelPlaceholder")}
                 value={createForm().label}
                 onInput={(e) =>
                   setCreateForm((prev) => ({ ...prev, label: e.currentTarget.value }))
@@ -156,7 +154,7 @@ export function ActionsTab(props: ActionsTabProps) {
             </label>
 
             <div class="field-group">
-              <span class="field-label">Icon</span>
+              <span class="field-label">{t("actions.iconField")}</span>
               <div class="chip-group">
                 <For each={ICON_CHOICES}>
                   {(ic) => (
@@ -174,11 +172,11 @@ export function ActionsTab(props: ActionsTabProps) {
             </div>
 
             <label class="field-group field-span-2">
-              <span class="field-label">Instruction Prompt *</span>
+              <span class="field-label">{t("actions.promptField")}</span>
               <textarea
                 class="textarea-input"
                 required
-                placeholder="Rewrite the selected text as concise bullet points while keeping all key facts."
+                placeholder={t("actions.promptPlaceholder")}
                 value={createForm().prompt}
                 onInput={(e) =>
                   setCreateForm((prev) => ({ ...prev, prompt: e.currentTarget.value }))
@@ -189,14 +187,14 @@ export function ActionsTab(props: ActionsTabProps) {
 
           <div class="editor-footer">
             <button type="button" class="btn" onClick={() => setCreating(false)}>
-              Cancel
+              {t("general.cancel")}
             </button>
             <button
               type="submit"
               class="btn btn-primary"
               disabled={!createForm().label.trim() || !createForm().prompt.trim()}
             >
-              Create Action
+              {t("actions.create")}
             </button>
           </div>
         </form>
@@ -312,7 +310,7 @@ export function ActionsTab(props: ActionsTabProps) {
 
                     <div style={{ flex: "1", "min-width": "0" }}>
                       <div class="model-name-line">
-                        <span class="setting-label">{action.label}</span>
+                        <span class="setting-label">{localizeActionLabel(action)}</span>
                         <Show when={action.builtin}>
                           <span class="badge">Built-in</span>
                         </Show>
@@ -326,7 +324,7 @@ export function ActionsTab(props: ActionsTabProps) {
                         class="btn btn-sm"
                         onClick={() => startEdit(action)}
                       >
-                        Edit
+                        {t("general.edit")}
                       </button>
 
                       <Show when={!action.builtin}>

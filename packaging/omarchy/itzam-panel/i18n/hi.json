@@ -1,0 +1,18 @@
+{
+  "tooltip": "Itzam — स्थानीय लेखन सहायक",
+  "status.active": "स्वतः-प्रदर्शन चालू",
+  "status.paused": "केवल शॉर्टकट",
+  "status.offline": "ऑफ़लाइन",
+  "row.autoShow": "HUD स्वतः दिखाएँ",
+  "row.model": "मॉडल",
+  "row.engine": "इंजन",
+  "row.shortcut": "शॉर्टकट",
+  "engine.ready": "लोड है",
+  "engine.starting": "शुरू हो रहा है…",
+  "engine.sleeping": "निष्क्रिय",
+  "engine.error": "त्रुटि",
+  "action.preview": "ओवरले HUD प्रीव्यू",
+  "action.unload": "स्थानीय मॉडल अनलोड करें",
+  "action.settings": "सेटिंग्स",
+  "action.quit": "Itzam बंद करें"
+}

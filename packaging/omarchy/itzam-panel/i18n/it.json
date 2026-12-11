@@ -1,0 +1,18 @@
+{
+  "tooltip": "Itzam — Assistente di scrittura locale",
+  "status.active": "AUTO-MOSTRA ON",
+  "status.paused": "SOLO SCORCIATOIA",
+  "status.offline": "OFFLINE",
+  "row.autoShow": "Mostra HUD automaticamente",
+  "row.model": "Modello",
+  "row.engine": "Motore",
+  "row.shortcut": "Scorciatoia",
+  "engine.ready": "Caricato",
+  "engine.starting": "Avvio…",
+  "engine.sleeping": "In pausa",
+  "engine.error": "Errore",
+  "action.preview": "Anteprima HUD",
+  "action.unload": "Scarica modello locale",
+  "action.settings": "Impostazioni",
+  "action.quit": "Esci da Itzam"
+}

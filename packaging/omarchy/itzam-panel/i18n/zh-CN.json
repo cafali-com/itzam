@@ -1,0 +1,18 @@
+{
+  "tooltip": "Itzam — 本地写作助手",
+  "status.active": "自动显示 开",
+  "status.paused": "仅快捷键",
+  "status.offline": "离线",
+  "row.autoShow": "自动显示悬浮 HUD",
+  "row.model": "模型",
+  "row.engine": "引擎",
+  "row.shortcut": "快捷键",
+  "engine.ready": "已加载",
+  "engine.starting": "正在启动…",
+  "engine.sleeping": "休眠中",
+  "engine.error": "错误",
+  "action.preview": "预览悬浮 HUD",
+  "action.unload": "卸载本地模型",
+  "action.settings": "设置",
+  "action.quit": "退出 Itzam"
+}

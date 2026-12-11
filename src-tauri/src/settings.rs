@@ -110,6 +110,10 @@ pub struct ModelSettings {
     pub favorite_model_ids: Vec<String>,
 }
 
+fn default_ui_language() -> String {
+    "system".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeneralSettings {
     pub launch_at_login: bool,
@@ -118,6 +122,9 @@ pub struct GeneralSettings {
     pub onboarding_completed: bool,
     #[serde(default)]
     pub history_retention: HistoryRetention,
+    /// UI locale: "system" (OS auto-detect) or one of en, es, pt, de, fr, it, ja, zh-CN, ko, hi.
+    #[serde(default = "default_ui_language")]
+    pub ui_language: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -189,6 +196,7 @@ impl Default for Settings {
                 log_level: "info".into(),
                 onboarding_completed: false,
                 history_retention: HistoryRetention::Days30,
+                ui_language: default_ui_language(),
             },
         }
     }

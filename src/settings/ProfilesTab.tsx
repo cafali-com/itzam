@@ -1,4 +1,5 @@
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { localizeProfileName, t } from "../i18n";
 import { AppsGridIcon, CloseIcon, PlusIcon, TrashIcon } from "../lib/icons";
 import type { ContextProfile, InstalledApp, Settings } from "../lib/types";
 import { AppIconThumb, AppPickerModal, resolveAppDisplay } from "./AppPickerModal";
@@ -130,15 +131,12 @@ export function ProfilesTab(props: ProfilesTabProps) {
     <>
       <div class="page-header">
         <div>
-          <h1 class="page-title">Context Profiles</h1>
-          <p class="page-desc">
-            Automatically adapt tone, style rules, and translate targets based on which app or
-            window you’re writing in.
-          </p>
+          <h1 class="page-title">{t("profiles.title")}</h1>
+          <p class="page-desc">{t("profiles.desc")}</p>
         </div>
         <button type="button" class="btn btn-primary" onClick={openCreateModal}>
           <PlusIcon />
-          <span>New Profile</span>
+          <span>{t("profiles.newProfile")}</span>
         </button>
       </div>
 
@@ -157,7 +155,7 @@ export function ProfilesTab(props: ProfilesTabProps) {
               <div class="profile-card-top">
                 <div style={{ flex: "1", "min-width": "0" }}>
                   <div class="model-name-line">
-                    <span class="setting-label">{profile.name}</span>
+                    <span class="setting-label">{localizeProfileName(profile)}</span>
                     <Show when={profile.builtin}>
                       <span class="badge">Built-in</span>
                     </Show>
@@ -191,7 +189,7 @@ export function ProfilesTab(props: ProfilesTabProps) {
                     class="btn btn-sm"
                     onClick={() => openEditModal(profile)}
                   >
-                    Edit
+                    {t("general.edit")}
                   </button>
 
                   <Show when={!profile.builtin}>
@@ -421,7 +419,7 @@ export function ProfilesTab(props: ProfilesTabProps) {
 
               <div class="modal-footer">
                 <button type="button" class="btn" onClick={() => setEditor(null)}>
-                  Cancel
+                  {t("general.cancel")}
                 </button>
                 <div class="row-actions">
                   <Show when={ed().mode === "create"}>

@@ -158,11 +158,16 @@
 
 /* Main Content */
 .settings-main {
-  padding: 22px 26px 48px;
-  max-width: 820px;
+  padding: 28px 32px 56px;
   width: 100%;
   min-width: 0;
   overflow-y: auto;
+}
+
+.settings-content {
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
 }
 
 .page-header {

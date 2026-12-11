@@ -1,0 +1,18 @@
+{
+  "tooltip": "Itzam — Lokaler Schreibassistent",
+  "status.active": "AUTO-ANZEIGE AN",
+  "status.paused": "NUR KURZBEFEHL",
+  "status.offline": "OFFLINE",
+  "row.autoShow": "HUD automatisch anzeigen",
+  "row.model": "Modell",
+  "row.engine": "Engine",
+  "row.shortcut": "Kurzbefehl",
+  "engine.ready": "Geladen",
+  "engine.starting": "Startet…",
+  "engine.sleeping": "Ruhezustand",
+  "engine.error": "Fehler",
+  "action.preview": "HUD-Vorschau",
+  "action.unload": "Lokales Modell entladen",
+  "action.settings": "Einstellungen",
+  "action.quit": "Itzam beenden"
+}

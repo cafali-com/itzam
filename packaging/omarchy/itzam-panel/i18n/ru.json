@@ -1,0 +1,18 @@
+{
+  "tooltip": "Itzam — Локальный помощник по тексту",
+  "status.active": "АВТОПОКАЗ ВКЛ",
+  "status.paused": "ТОЛЬКО КЛАВИШИ",
+  "status.offline": "НЕ В СЕТИ",
+  "row.autoShow": "Автопоказ HUD",
+  "row.model": "Модель",
+  "row.engine": "Движок",
+  "row.shortcut": "Сочетание",
+  "engine.ready": "Загружена",
+  "engine.starting": "Запуск…",
+  "engine.sleeping": "В режиме сна",
+  "engine.error": "Ошибка",
+  "action.preview": "Предпросмотр HUD",
+  "action.unload": "Выгрузить локальную модель",
+  "action.settings": "Настройки",
+  "action.quit": "Выйти из Itzam"
+}

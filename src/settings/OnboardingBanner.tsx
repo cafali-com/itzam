@@ -1,4 +1,5 @@
 import { Show } from "solid-js";
+import { t } from "../i18n";
 import { CheckIcon, CloseIcon, DownloadIcon, ItzamGlyph } from "../lib/icons";
 import { api } from "../lib/ipc";
 import type {
@@ -60,16 +61,14 @@ export function OnboardingBanner(props: OnboardingBannerProps) {
             <ItzamGlyph size={18} />
           </div>
           <div>
-            <h2 class="onboarding-title">Welcome to Itzam</h2>
-            <p class="onboarding-sub">
-              Private, local-first writing assistant. Complete these quick steps to get started.
-            </p>
+            <h2 class="onboarding-title">{t("onboarding.title")}</h2>
+            <p class="onboarding-sub">{t("onboarding.sub")}</p>
           </div>
         </div>
         <button
           type="button"
           class="icon-btn-sm"
-          title="Dismiss onboarding"
+          title={t("onboarding.dismiss")}
           onClick={() => void props.onDismiss()}
         >
           <CloseIcon />
@@ -85,11 +84,9 @@ export function OnboardingBanner(props: OnboardingBannerProps) {
             </Show>
           </div>
           <div class="step-content">
-            <div class="step-title">Accessibility Permission</div>
+            <div class="step-title">{t("onboarding.step1Title")}</div>
             <div class="step-desc">
-              {props.ax()?.granted
-                ? "Permission granted — Itzam can detect selections and replace text."
-                : "Needed to detect text selections and apply rewrites smoothly."}
+              {props.ax()?.granted ? t("onboarding.step1Done") : t("onboarding.step1Pending")}
             </div>
             <Show when={!props.ax()?.granted}>
               <div class="step-actions">
@@ -98,14 +95,14 @@ export function OnboardingBanner(props: OnboardingBannerProps) {
                   class="btn btn-sm btn-primary"
                   onClick={() => void props.onRequestAccessibility()}
                 >
-                  Request Permission
+                  {t("onboarding.requestPerm")}
                 </button>
                 <button
                   type="button"
                   class="btn btn-sm"
                   onClick={() => void api.openAccessibilitySettings()}
                 >
-                  Open System Settings
+                  {t("onboarding.openSysSettings")}
                 </button>
               </div>
             </Show>
@@ -120,11 +117,9 @@ export function OnboardingBanner(props: OnboardingBannerProps) {
             </Show>
           </div>
           <div class="step-content">
-            <div class="step-title">Local AI Engine & Model</div>
+            <div class="step-title">{t("onboarding.step2Title")}</div>
             <div class="step-desc">
-              {aiReady()
-                ? "Local engine and model are ready for offline writing assistance."
-                : "Install llama-server and download a recommended local model (or link Ollama / LM Studio)."}
+              {aiReady() ? t("onboarding.step2Done") : t("onboarding.step2Pending")}
             </div>
             <Show when={!aiReady()}>
               <div class="step-actions">
@@ -136,7 +131,11 @@ export function OnboardingBanner(props: OnboardingBannerProps) {
                     onClick={() => void props.onInstallRuntime()}
                   >
                     <DownloadIcon />
-                    <span>{isInstallingRuntime() ? "Installing…" : "Install llama-server"}</span>
+                    <span>
+                      {isInstallingRuntime()
+                        ? t("onboarding.installing")
+                        : t("onboarding.installRuntime")}
+                    </span>
                   </button>
                 </Show>
                 <Show when={!hasLocalModel() && recommendedModel()}>
@@ -150,14 +149,17 @@ export function OnboardingBanner(props: OnboardingBannerProps) {
                       <DownloadIcon />
                       <span>
                         {isDownloadingRecommended()
-                          ? "Downloading…"
-                          : `Download ${rec().name} (${rec().size_label})`}
+                          ? t("onboarding.downloading")
+                          : t("onboarding.downloadModel", {
+                              name: rec().name,
+                              size: rec().size_label,
+                            })}
                       </span>
                     </button>
                   )}
                 </Show>
                 <button type="button" class="btn btn-sm" onClick={props.onGoToModels}>
-                  Manage Models
+                  {t("onboarding.manageModels")}
                 </button>
               </div>
             </Show>
@@ -170,11 +172,11 @@ export function OnboardingBanner(props: OnboardingBannerProps) {
             <span>3</span>
           </div>
           <div class="step-content">
-            <div class="step-title">Trigger Anywhere</div>
+            <div class="step-title">{t("onboarding.step3Title")}</div>
             <div class="step-desc">
-              Select text in any app or press{" "}
-              <kbd class="kbd-chip">{props.settings().trigger.global_shortcut}</kbd> to launch the
-              HUD.
+              {t("onboarding.step3Desc", {
+                shortcut: props.settings().trigger.global_shortcut,
+              })}
             </div>
             <div class="step-actions">
               <button
@@ -182,14 +184,14 @@ export function OnboardingBanner(props: OnboardingBannerProps) {
                 class="btn btn-sm"
                 onClick={() => void api.openDemoOverlay()}
               >
-                Preview Overlay HUD
+                {t("sidebar.previewHud")}
               </button>
               <button
                 type="button"
                 class="btn btn-sm btn-primary"
                 onClick={() => void props.onDismiss()}
               >
-                Finish Setup
+                {t("onboarding.finish")}
               </button>
             </div>
           </div>

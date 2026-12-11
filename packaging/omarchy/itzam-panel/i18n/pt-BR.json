@@ -1,0 +1,18 @@
+{
+  "tooltip": "Itzam — Assistente de escrita local",
+  "status.active": "AUTO-EXIBIR ON",
+  "status.paused": "APENAS ATALHO",
+  "status.offline": "OFFLINE",
+  "row.autoShow": "Mostrar HUD automaticamente",
+  "row.model": "Modelo",
+  "row.engine": "Motor",
+  "row.shortcut": "Atalho",
+  "engine.ready": "Carregado",
+  "engine.starting": "Iniciando…",
+  "engine.sleeping": "Em repouso",
+  "engine.error": "Erro",
+  "action.preview": "Pré-visualizar HUD",
+  "action.unload": "Descarregar modelo local",
+  "action.settings": "Configurações",
+  "action.quit": "Sair do Itzam"
+}
