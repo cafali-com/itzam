@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+bun.lockb
+
+# Build outputs
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Local models & logs
+models/
+*.gguf
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,27 @@
+{
+  "name": "itzam",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Open-source, local-first cross-platform writing assistant",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "bun --bun ./node_modules/.bin/vite",
+    "build": "bun --bun ./node_modules/.bin/tsc --noEmit && bun --bun ./node_modules/.bin/vite build",
+    "preview": "bun --bun ./node_modules/.bin/vite preview",
+    "tauri": "bun --bun ./node_modules/.bin/tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/plugin-autostart": "^2.3.0",
+    "@tauri-apps/plugin-global-shortcut": "^2.2.0",
+    "@tauri-apps/plugin-log": "^2.4.0",
+    "solid-js": "^1.9.5"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vite-plugin-solid": "^2.11.4"
+  }
+}

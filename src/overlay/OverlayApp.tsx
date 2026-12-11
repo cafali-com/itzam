@@ -1,0 +1,830 @@
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { listen } from "@tauri-apps/api/event";
+import {
+  ActionIcon,
+  ArrowLeftIcon,
+  BanIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  CloseIcon,
+  CopyIcon,
+  DotsIcon,
+  ItzamGlyph,
+  PauseBoxIcon,
+} from "../lib/icons";
+import { api, applyTheme } from "../lib/ipc";
+import type {
+  ContextProfile,
+  OverlaySessionPayload,
+  Settings,
+  StreamChunkEvent,
+  WritingAction,
+} from "../lib/types";
+import { computeWordDiff } from "./wordDiff";
+
+type OverlayPhase = "pill" | "menu" | "diff";
+type SidePanel = "none" | "snooze" | "translate";
+
+interface LastRunState {
+  actionId: string;
+  customInstruction: string | null;
+  targetLanguage: string | null;
+  label: string;
+}
+
+export function OverlayApp() {
+  const [settings, setSettings] = createSignal<Settings | null>(null);
+  const [session, setSession] = createSignal<OverlaySessionPayload | null>(null);
+  const [phase, setPhase] = createSignal<OverlayPhase>("pill");
+  const [sidePanel, setSidePanel] = createSignal<SidePanel>("none");
+  const [focusedIdx, setFocusedIdx] = createSignal(0);
+  const [submenuIdx, setSubmenuIdx] = createSignal(0);
+
+  const [rewritePrompt, setRewritePrompt] = createSignal("");
+  const [refinePrompt, setRefinePrompt] = createSignal("");
+  const [activeActionLabel, setActiveActionLabel] = createSignal("Rephrase");
+  const [activeProfileId, setActiveProfileId] = createSignal<string>("default");
+  const [profileMenuOpen, setProfileMenuOpen] = createSignal(false);
+  const [lastRun, setLastRun] = createSignal<LastRunState | null>(null);
+
+  const [activeRequestId, setActiveRequestId] = createSignal<string | null>(null);
+  const [suggestion, setSuggestion] = createSignal("");
+  const [isStreaming, setIsStreaming] = createSignal(false);
+  const [tps, setTps] = createSignal<number | null>(null);
+  const [errorMsg, setErrorMsg] = createSignal<string | null>(null);
+  const [copiedFeedback, setCopiedFeedback] = createSignal(false);
+
+  let lastOverlaySize: [number, number] | null = null;
+  let copiedTimer: number | undefined;
+
+  const enabledActions = createMemo<WritingAction[]>(() =>
+    (settings()?.actions ?? []).filter((a) => a.enabled),
+  );
+
+  const enabledProfiles = createMemo<ContextProfile[]>(() => {
+    const list = (settings()?.profiles ?? []).filter((p) => p.enabled);
+    if (list.length > 0) return list;
+    const matched = session()?.matched_profile;
+    return matched ? [matched] : [];
+  });
+
+  const activeProfile = createMemo<ContextProfile | null>(() => {
+    const id = activeProfileId();
+    return (
+      enabledProfiles().find((p) => p.id === id) ??
+      session()?.matched_profile ??
+      enabledProfiles()[0] ??
+      null
+    );
+  });
+
+  const isTranslationRun = createMemo(
+    () =>
+      lastRun()?.targetLanguage !== null && lastRun()?.targetLanguage !== undefined
+        ? true
+        : lastRun()?.actionId === "translate",
+  );
+
+  const diffSegments = createMemo(() => {
+    if (isTranslationRun()) return [];
+    const orig = session()?.selection.text ?? "";
+    const rev = suggestion();
+    if (!rev) return [];
+    return computeWordDiff(orig, rev);
+  });
+
+  const pinnedLanguages = createMemo(
+    () => settings()?.languages.pinned_translate_languages ?? ["English", "Spanish"],
+  );
+
+  // Smoothly resize the native overlay window whenever HUD geometry changes
+  createEffect(() => {
+    const currentPhase = phase();
+    const currentSide = sidePanel();
+    const actionCount = enabledActions().length;
+    const langCount = pinnedLanguages().length;
+
+    let width = 62;
+    let height = 62;
+
+    if (currentPhase === "pill") {
+      width = 62;
+      height = 62;
+    } else if (currentPhase === "menu") {
+      const menuNeededHeight = Math.max(284, Math.min(436, 100 + actionCount * 38));
+      if (currentSide !== "none") {
+        const subItems = currentSide === "translate" ? langCount : 3;
+        const subNeededHeight = Math.max(284, Math.min(436, 82 + subItems * 36));
+        width = 486;
+        height = Math.max(menuNeededHeight, subNeededHeight);
+      } else {
+        width = 258;
+        height = menuNeededHeight;
+      }
+    } else if (currentPhase === "diff") {
+      width = 454;
+      height = 304;
+    }
+
+    if (
+      lastOverlaySize &&
+      lastOverlaySize[0] === width &&
+      lastOverlaySize[1] === height
+    ) {
+      return;
+    }
+    lastOverlaySize = [width, height];
+    void api.resizeOverlay(width, height).catch(() => {});
+  });
+
+  onMount(async () => {
+    const loaded = await api.getSettings();
+    setSettings(loaded);
+    applyTheme(loaded.theme);
+
+    const unlistenSettings = await listen<Settings>("itzam://settings-updated", (e) => {
+      setSettings(e.payload);
+      applyTheme(e.payload.theme);
+    });
+
+    const unlistenSession = await listen<OverlaySessionPayload>("itzam://session", (e) => {
+      clearCopiedTimer();
+      lastOverlaySize = null;
+      setSession(e.payload);
+      setPhase(e.payload.start_in_menu ? "menu" : "pill");
+      setSidePanel("none");
+      setFocusedIdx(0);
+      setSubmenuIdx(0);
+      setActiveProfileId(e.payload.matched_profile.id);
+      setProfileMenuOpen(false);
+      setLastRun(null);
+      setRewritePrompt("");
+      setRefinePrompt("");
+      setSuggestion("");
+      setErrorMsg(null);
+      setTps(null);
+      setCopiedFeedback(false);
+      if (e.payload.start_in_menu) {
+        void api.prewarmModel();
+      }
+    });
+
+    const unlistenDemo = await listen("itzam://trigger-demo", () => {
+      void api.openDemoOverlay();
+    });
+
+    const unlistenStream = await listen<StreamChunkEvent>("itzam://stream-chunk", (e) => {
+      if (e.payload.request_id !== activeRequestId()) return;
+      if (e.payload.error) {
+        setErrorMsg(e.payload.error);
+        setIsStreaming(false);
+        return;
+      }
+      setSuggestion(e.payload.full_text);
+      if (e.payload.done) {
+        setIsStreaming(false);
+        setTps(e.payload.tokens_per_sec);
+      }
+    });
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const inInput = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
+
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        if (profileMenuOpen()) {
+          setProfileMenuOpen(false);
+          return;
+        }
+        if (sidePanel() !== "none") {
+          setSidePanel("none");
+          return;
+        }
+        clearCopiedTimer();
+        void api.hideOverlay();
+        return;
+      }
+
+      if (phase() === "pill") {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          openMenuFromPill();
+        }
+        return;
+      }
+
+      if (phase() === "menu") {
+        if (inInput) {
+          if (ev.key === "ArrowDown") {
+            ev.preventDefault();
+            target?.blur();
+            setFocusedIdx(0);
+          }
+          return;
+        }
+
+        const currentSide = sidePanel();
+        if (currentSide !== "none") {
+          const itemCount = currentSide === "snooze" ? 3 : pinnedLanguages().length;
+          if (ev.key === "ArrowDown") {
+            ev.preventDefault();
+            setSubmenuIdx((i) => (i + 1) % Math.max(itemCount, 1));
+          } else if (ev.key === "ArrowUp") {
+            ev.preventDefault();
+            setSubmenuIdx((i) => (i - 1 + Math.max(itemCount, 1)) % Math.max(itemCount, 1));
+          } else if (ev.key === "ArrowLeft") {
+            ev.preventDefault();
+            setSidePanel("none");
+          } else if (ev.key === "Enter") {
+            ev.preventDefault();
+            executeFocusedSubmenuItem(currentSide, submenuIdx());
+          }
+          return;
+        }
+
+        const list = enabledActions();
+        if (ev.key === "ArrowDown") {
+          ev.preventDefault();
+          setFocusedIdx((i) => (i + 1) % Math.max(list.length, 1));
+        } else if (ev.key === "ArrowUp") {
+          ev.preventDefault();
+          setFocusedIdx((i) => (i - 1 + Math.max(list.length, 1)) % Math.max(list.length, 1));
+        } else if (ev.key === "ArrowRight") {
+          const current = list[focusedIdx()];
+          if (current?.kind === "translate") {
+            ev.preventDefault();
+            setSubmenuIdx(0);
+            setSidePanel("translate");
+          }
+        } else if (ev.key === "Enter" && list[focusedIdx()]) {
+          ev.preventDefault();
+          void triggerAction(list[focusedIdx()]);
+        } else if (ev.key >= "1" && ev.key <= "9") {
+          const idx = Number(ev.key) - 1;
+          if (list[idx]) {
+            ev.preventDefault();
+            void triggerAction(list[idx]);
+          }
+        }
+        return;
+      }
+
+      if (phase() === "diff") {
+        if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter" && !isStreaming() && suggestion()) {
+          ev.preventDefault();
+          void acceptSuggestion();
+          return;
+        }
+        if (!inInput && ev.key === "Enter" && !isStreaming() && suggestion()) {
+          ev.preventDefault();
+          void acceptSuggestion();
+        } else if (!inInput && ev.key === "Backspace") {
+          ev.preventDefault();
+          returnToMenu();
+        } else if (
+          !inInput &&
+          (ev.metaKey || ev.ctrlKey) &&
+          ev.key.toLowerCase() === "c" &&
+          !window.getSelection()?.toString() &&
+          !isStreaming() &&
+          suggestion()
+        ) {
+          ev.preventDefault();
+          void acceptSuggestion();
+        }
+      }
+    };
+
+    const onWindowClick = () => {
+      if (profileMenuOpen()) {
+        setProfileMenuOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("click", onWindowClick);
+
+    onCleanup(() => {
+      unlistenSettings();
+      unlistenSession();
+      unlistenDemo();
+      unlistenStream();
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("click", onWindowClick);
+      if (copiedTimer !== undefined) window.clearTimeout(copiedTimer);
+    });
+  });
+
+  createEffect(() => {
+    const mode = settings()?.theme;
+    if (mode) applyTheme(mode);
+  });
+
+  function clearCopiedTimer() {
+    if (copiedTimer !== undefined) {
+      window.clearTimeout(copiedTimer);
+      copiedTimer = undefined;
+    }
+  }
+
+  function openMenuFromPill() {
+    void api.prewarmModel();
+    setPhase("menu");
+    setSidePanel("none");
+    setFocusedIdx(0);
+  }
+
+  function returnToMenu() {
+    clearCopiedTimer();
+    setCopiedFeedback(false);
+    setProfileMenuOpen(false);
+    setSidePanel("none");
+    setPhase("menu");
+  }
+
+  function executeFocusedSubmenuItem(panel: "snooze" | "translate", index: number) {
+    if (panel === "snooze") {
+      if (index === 0) void api.snoozeGlobal(60);
+      else if (index === 1) void api.snoozeApp(session()?.selection.app_id ?? "unknown-app", 60);
+      else if (index === 2) void api.turnOffEverywhere();
+      return;
+    }
+    const lang = pinnedLanguages()[index];
+    const translateAction = enabledActions().find((a) => a.kind === "translate");
+    if (lang && translateAction) {
+      void triggerAction(translateAction, lang);
+    }
+  }
+
+  async function executeRewrite(params: LastRunState, profileOverrideId?: string) {
+    const s = session();
+    if (!s) return;
+    const profileId = profileOverrideId ?? activeProfileId();
+
+    clearCopiedTimer();
+    setSidePanel("none");
+    setProfileMenuOpen(false);
+    setPhase("diff");
+    setLastRun(params);
+    setActiveActionLabel(params.label);
+    setErrorMsg(null);
+    setSuggestion("");
+    setTps(null);
+    setCopiedFeedback(false);
+    setIsStreaming(true);
+
+    try {
+      const reqId = await api.runRewrite({
+        actionId: params.actionId,
+        originalText: s.selection.text,
+        customInstruction: params.customInstruction,
+        targetLanguage: params.targetLanguage,
+        profileId,
+      });
+      setActiveRequestId(reqId);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setIsStreaming(false);
+    }
+  }
+
+  async function triggerAction(action: WritingAction, targetLangOverride?: string) {
+    const s = session();
+    if (!s) return;
+    const targetLang =
+      action.kind === "translate"
+        ? targetLangOverride ??
+          activeProfile()?.default_translate_to ??
+          s.detected_language.suggested_translate_target
+        : null;
+
+    const label =
+      action.kind === "translate" && targetLang ? `Translate → ${targetLang}` : action.label;
+
+    await executeRewrite({
+      actionId: action.id,
+      customInstruction: null,
+      targetLanguage: targetLang,
+      label,
+    });
+  }
+
+  async function submitCustomRewrite(ev: Event) {
+    ev.preventDefault();
+    const instr = rewritePrompt().trim();
+    if (!session() || !instr) return;
+
+    await executeRewrite({
+      actionId: "rephrase",
+      customInstruction: instr,
+      targetLanguage: null,
+      label: "Rewrite",
+    });
+  }
+
+  async function switchProfileAndRerun(profile: ContextProfile) {
+    setActiveProfileId(profile.id);
+    setProfileMenuOpen(false);
+    setRefinePrompt("");
+    const prev = lastRun();
+    if (prev) {
+      await executeRewrite(prev, profile.id);
+    }
+  }
+
+  async function submitRefinement(ev: Event) {
+    ev.preventDefault();
+    const s = session();
+    const change = refinePrompt().trim();
+    const current = suggestion().trim();
+    if (!s || !current || isStreaming()) return;
+    if (!change) {
+      await acceptSuggestion();
+      return;
+    }
+
+    clearCopiedTimer();
+    setRefinePrompt("");
+    setErrorMsg(null);
+    setCopiedFeedback(false);
+    setIsStreaming(true);
+    setTps(null);
+
+    try {
+      const reqId = await api.runRefine({
+        originalText: s.selection.text,
+        currentSuggestion: current,
+        changeInstruction: change,
+        profileId: activeProfileId(),
+      });
+      setActiveRequestId(reqId);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setIsStreaming(false);
+    }
+  }
+
+  async function acceptSuggestion() {
+    const s = session();
+    const final = suggestion().trim();
+    if (!s || !final) return;
+
+    clearCopiedTimer();
+
+    try {
+      const outcome = await api.applySuggestion(final, s.selection.is_editable);
+      void api
+        .recordHistoryEntry({
+          appId: s.selection.app_id,
+          appName: s.selection.app_name,
+          actionLabel: activeActionLabel(),
+          profileName: activeProfile()?.name ?? s.matched_profile.name,
+          originalText: s.selection.text,
+          revisedText: final,
+          isTranslation: isTranslationRun(),
+        })
+        .catch(() => {});
+      if (outcome === "copied_read_only") {
+        setCopiedFeedback(true);
+        copiedTimer = window.setTimeout(() => {
+          copiedTimer = undefined;
+          setCopiedFeedback(false);
+          void api.hideOverlay();
+        }, 700);
+      }
+    } catch (err) {
+      setCopiedFeedback(false);
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  const translateSubtitle = () =>
+    activeProfile()?.default_translate_to ??
+    session()?.detected_language.suggested_translate_target ??
+    settings()?.languages.secondary_language ??
+    "Spanish";
+
+  return (
+    <main class="overlay-stage">
+      <Show when={phase() === "pill"}>
+        <button
+          class="trigger-pill"
+          title="Open Itzam"
+          onMouseEnter={() => {
+            void api.prewarmModel();
+            if (settings()?.trigger.open_on_hover) {
+              openMenuFromPill();
+            }
+          }}
+          onClick={openMenuFromPill}
+        >
+          <ItzamGlyph size={16} />
+        </button>
+      </Show>
+
+      <Show when={phase() === "menu"}>
+        <section class="hud-card action-menu" role="menu" aria-label="Itzam actions">
+          <form class="rewrite-header" onSubmit={submitCustomRewrite}>
+            <ItzamGlyph size={15} />
+            <input
+              class="rewrite-input"
+              type="text"
+              placeholder="Rewrite"
+              value={rewritePrompt()}
+              onInput={(e) => setRewritePrompt(e.currentTarget.value)}
+            />
+            <button
+              type="button"
+              class={`icon-btn ${sidePanel() === "snooze" ? "active" : ""}`}
+              title="Snooze options"
+              onClick={() => {
+                setSubmenuIdx(0);
+                setSidePanel((p) => (p === "snooze" ? "none" : "snooze"));
+              }}
+            >
+              <DotsIcon />
+            </button>
+          </form>
+
+          <div class="action-list">
+            <For each={enabledActions()}>
+              {(action, idx) => (
+                <div
+                  class={`action-row ${focusedIdx() === idx() ? "focused" : ""}`}
+                  role="menuitem"
+                  onMouseEnter={() => setFocusedIdx(idx())}
+                  onClick={() => void triggerAction(action)}
+                >
+                  <span class="action-row-main">
+                    <ActionIcon name={action.icon} />
+                    <span class="action-label-wrap">
+                      {action.label}
+                      <Show when={action.kind === "translate"}>
+                        <span class="action-sub-label">→ {translateSubtitle()}</span>
+                      </Show>
+                    </span>
+                  </span>
+
+                  <span class="action-row-right">
+                    <Show when={idx() < 9 && action.kind !== "translate"}>
+                      <span class="kbd-hint">{idx() + 1}</span>
+                    </Show>
+                    <Show when={action.kind === "translate"}>
+                      <button
+                        type="button"
+                        class="action-chevron"
+                        title="Choose language (→)"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setSubmenuIdx(0);
+                          setSidePanel((p) => (p === "translate" ? "none" : "translate"));
+                        }}
+                      >
+                        <ChevronRightIcon />
+                      </button>
+                    </Show>
+                  </span>
+                </div>
+              )}
+            </For>
+          </div>
+        </section>
+
+        <Show when={sidePanel() === "snooze"}>
+          <aside class="hud-card side-submenu" role="menu" aria-label="Snooze options">
+            <button
+              type="button"
+              class={`submenu-item ${submenuIdx() === 0 ? "focused" : ""}`}
+              onMouseEnter={() => setSubmenuIdx(0)}
+              onClick={() => void api.snoozeGlobal(60)}
+            >
+              <ClockIcon />
+              <span>Snooze for 1 hour</span>
+            </button>
+            <button
+              type="button"
+              class={`submenu-item ${submenuIdx() === 1 ? "focused" : ""}`}
+              onMouseEnter={() => setSubmenuIdx(1)}
+              onClick={() =>
+                void api.snoozeApp(session()?.selection.app_id ?? "unknown-app", 60)
+              }
+            >
+              <PauseBoxIcon />
+              <span>Snooze on this app for 1 hour</span>
+            </button>
+            <button
+              type="button"
+              class={`submenu-item danger ${submenuIdx() === 2 ? "focused" : ""}`}
+              onMouseEnter={() => setSubmenuIdx(2)}
+              onClick={() => void api.turnOffEverywhere()}
+            >
+              <BanIcon />
+              <span>Turn off everywhere</span>
+            </button>
+          </aside>
+        </Show>
+
+        <Show when={sidePanel() === "translate"}>
+          <aside class="hud-card side-submenu" role="menu" aria-label="Translate language">
+            <For each={pinnedLanguages()}>
+              {(lang, idx) => (
+                <button
+                  type="button"
+                  class={`submenu-item ${submenuIdx() === idx() ? "focused" : ""}`}
+                  onMouseEnter={() => setSubmenuIdx(idx())}
+                  onClick={() => executeFocusedSubmenuItem("translate", idx())}
+                >
+                  <span>{lang}</span>
+                </button>
+              )}
+            </For>
+          </aside>
+        </Show>
+      </Show>
+
+      <Show when={phase() === "diff"}>
+        <section class="hud-card diff-card" aria-label="Suggested edit">
+          <header class="diff-header">
+            <div class="diff-title-group">
+              <button
+                type="button"
+                class="icon-btn"
+                title="Back to actions (Backspace)"
+                onClick={returnToMenu}
+              >
+                <ArrowLeftIcon />
+              </button>
+              <span class="diff-title">{activeActionLabel()}</span>
+
+              <Show when={activeProfile()}>
+                {(prof) => (
+                  <div class="profile-picker-wrap">
+                    <button
+                      type="button"
+                      class={`profile-pill ${profileMenuOpen() ? "open" : ""}`}
+                      title="Switch context profile and re-run"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        setProfileMenuOpen((open) => !open);
+                      }}
+                    >
+                      <span>{prof().name}</span>
+                      <ChevronDownIcon />
+                    </button>
+
+                    <Show when={profileMenuOpen()}>
+                      <div
+                        class="profile-popover"
+                        role="menu"
+                        aria-label="Switch context profile"
+                        onClick={(ev) => ev.stopPropagation()}
+                      >
+                        <For each={enabledProfiles()}>
+                          {(p) => {
+                            const selected = () => p.id === activeProfileId();
+                            return (
+                              <button
+                                type="button"
+                                class={`profile-option ${selected() ? "selected" : ""}`}
+                                onClick={() => void switchProfileAndRerun(p)}
+                              >
+                                <span class="profile-option-name">{p.name}</span>
+                                <Show when={selected()}>
+                                  <CheckIcon />
+                                </Show>
+                              </button>
+                            );
+                          }}
+                        </For>
+                      </div>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+            </div>
+
+            <div class="diff-actions">
+              <Show when={!session()?.selection.is_editable && !copiedFeedback()}>
+                <button
+                  type="button"
+                  class="diff-accept-btn"
+                  disabled={isStreaming() || !suggestion()}
+                  title="Insert into active app / TUI via Cmd+V"
+                  onClick={() => {
+                    const final = suggestion().trim();
+                    if (!final) return;
+                    void api.applySuggestion(final, true);
+                  }}
+                >
+                  <span>Paste</span>
+                </button>
+              </Show>
+              <button
+                type="button"
+                class={`diff-accept-btn ${copiedFeedback() ? "copied" : ""}`}
+                disabled={isStreaming() || !suggestion()}
+                title={
+                  session()?.selection.is_editable
+                    ? "Accept & Replace (Enter)"
+                    : "Read-only field — Copy to Clipboard (Enter)"
+                }
+                onClick={() => void acceptSuggestion()}
+              >
+                <Show
+                  when={copiedFeedback()}
+                  fallback={
+                    <>
+                      <Show when={session()?.selection.is_editable} fallback={<CopyIcon />}>
+                        <CheckIcon />
+                      </Show>
+                      <Show when={!session()?.selection.is_editable}>
+                        <span>Copy</span>
+                      </Show>
+                    </>
+                  }
+                >
+                  <CheckIcon />
+                  <span>Copied!</span>
+                </Show>
+              </button>
+              <button
+                type="button"
+                class="icon-btn"
+                title="Dismiss (Esc)"
+                onClick={() => {
+                  clearCopiedTimer();
+                  void api.hideOverlay();
+                }}
+              >
+                <CloseIcon />
+              </button>
+            </div>
+          </header>
+
+          <div class="diff-body">
+            <Show when={errorMsg()}>
+              <div class="diff-error">{errorMsg()}</div>
+            </Show>
+            <Show when={!errorMsg()}>
+              <Show
+                when={suggestion().length > 0}
+                fallback={
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    Thinking…
+                    <span class="diff-streaming-dot" />
+                  </span>
+                }
+              >
+                <Show
+                  when={!isTranslationRun()}
+                  fallback={<span class="translation-output">{suggestion()}</span>}
+                >
+                  <For each={diffSegments()}>
+                    {(seg) => (
+                      <span
+                        class={
+                          seg.kind === "delete"
+                            ? "diff-del"
+                            : seg.kind === "insert"
+                              ? "diff-add"
+                              : undefined
+                        }
+                      >
+                        {seg.text}
+                      </span>
+                    )}
+                  </For>
+                </Show>
+                <Show when={isStreaming()}>
+                  <span class="diff-streaming-dot" />
+                </Show>
+              </Show>
+            </Show>
+          </div>
+
+          <form class="refine-bar" onSubmit={submitRefinement}>
+            <ItzamGlyph size={14} />
+            <input
+              class="refine-input"
+              type="text"
+              placeholder={
+                isTranslationRun() ? "Refine translation (e.g. more casual)" : "Describe changes"
+              }
+              value={refinePrompt()}
+              onInput={(e) => setRefinePrompt(e.currentTarget.value)}
+            />
+            <Show when={!session()?.selection.is_editable && !tps()}>
+              <span class="readonly-tag">Read-only</span>
+            </Show>
+            <Show when={tps() !== null}>
+              <span class="tps-tag">{tps()!.toFixed(0)} tok/s</span>
+            </Show>
+          </form>
+        </section>
+      </Show>
+    </main>
+  );
+}
