@@ -11,9 +11,9 @@ use uuid::Uuid;
 
 pub const RUNTIME_DOWNLOAD_ID: &str = "llama-server";
 
-const GITHUB_LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
-const FALLBACK_RELEASE_TAG: &str = "b5092";
+const GITHUB_RELEASES_API: &str =
+    "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10";
+const FALLBACK_RELEASE_TAG: &str = "b13171";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GitHubRelease {
@@ -190,29 +190,31 @@ async fn resolve_target_asset(
     target_os: &str,
     target_arch: &str,
 ) -> Option<GitHubReleaseAsset> {
-    match fetch_latest_release(http).await {
-        Ok(release) => {
-            if let Some(asset) = select_release_asset(&release.assets, target_os, target_arch) {
-                return Some(asset);
+    match fetch_recent_releases(http).await {
+        Ok(releases) => {
+            for release in releases {
+                if let Some(asset) = select_release_asset(&release.assets, target_os, target_arch) {
+                    return Some(asset);
+                }
             }
             log::warn!(
-                "Latest llama.cpp release ({}) had no matching asset for {}/{}; trying fallback",
-                release.tag_name,
+                "Recent llama.cpp releases had no matching asset for {}/{}; trying fallback {}",
                 target_os,
-                target_arch
+                target_arch,
+                FALLBACK_RELEASE_TAG
             );
         }
         Err(err) => {
-            log::warn!("GitHub latest release query failed ({err}); using fallback asset");
+            log::warn!("GitHub releases query failed ({err}); using fallback asset");
         }
     }
 
     fallback_release_asset(target_os, target_arch)
 }
 
-async fn fetch_latest_release(http: &reqwest::Client) -> Result<GitHubRelease, String> {
+async fn fetch_recent_releases(http: &reqwest::Client) -> Result<Vec<GitHubRelease>, String> {
     let resp = http
-        .get(GITHUB_LATEST_RELEASE_API)
+        .get(GITHUB_RELEASES_API)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -222,9 +224,9 @@ async fn fetch_latest_release(http: &reqwest::Client) -> Result<GitHubRelease, S
         return Err(format!("GitHub API HTTP {}", resp.status()));
     }
 
-    resp.json::<GitHubRelease>()
+    resp.json::<Vec<GitHubRelease>>()
         .await
-        .map_err(|e| format!("invalid GitHub release JSON: {e}"))
+        .map_err(|e| format!("invalid GitHub releases JSON: {e}"))
 }
 
 /// Selects the best matching official llama.cpp binary archive for a given OS and CPU architecture.
@@ -282,11 +284,12 @@ pub fn select_release_asset(
 
 pub fn fallback_release_asset(target_os: &str, target_arch: &str) -> Option<GitHubReleaseAsset> {
     let suffix = match (target_os, target_arch) {
-        ("macos", "aarch64") => "macos-arm64.zip",
-        ("macos", "x86_64") => "macos-x64.zip",
+        ("macos", "aarch64") => "macos-arm64.tar.gz",
+        ("macos", "x86_64") => "macos-x64.tar.gz",
         ("windows", "x86_64") => "win-vulkan-x64.zip",
-        ("windows", "aarch64") => "win-llvm-arm64.zip",
-        ("linux", "x86_64") => "ubuntu-x64.zip",
+        ("windows", "aarch64") => "win-cpu-arm64.zip",
+        ("linux", "x86_64") => "ubuntu-vulkan-x64.tar.gz",
+        ("linux", "aarch64") => "ubuntu-vulkan-arm64.tar.gz",
         _ => return None,
     };
 

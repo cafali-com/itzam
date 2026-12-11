@@ -142,6 +142,9 @@ impl Default for Settings {
                 auto_show_editable: true,
                 auto_show_all_apps: false,
                 open_on_hover: false,
+                #[cfg(target_os = "linux")]
+                global_shortcut: "Super+Shift+R".into(),
+                #[cfg(not(target_os = "linux"))]
                 global_shortcut: "CommandOrControl+Shift+G".into(),
                 ignored_apps: vec![
                     "com.apple.Terminal".into(),

@@ -10,6 +10,8 @@
   align-items: flex-start;
   gap: 8px;
   padding: 14px;
+  width: max-content;
+  height: max-content;
 }
 
 /* State 1: Trigger Pill */
@@ -50,17 +52,16 @@
 @keyframes hud-in {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
   }
 }
 
 /* State 2: Action Menu */
 .action-menu {
-  width: 224px;
+  width: 244px;
+  flex-shrink: 0;
 }
 
 .rewrite-header {
@@ -115,6 +116,8 @@
   flex-direction: column;
   padding: 6px;
   gap: 2px;
+  max-height: 460px;
+  overflow-y: auto;
 }
 
 .action-row {
@@ -194,13 +197,14 @@
 
 /* State 3: Side Submenu (Snooze / Translate Languages) */
 .side-submenu {
-  width: 214px;
+  width: 220px;
+  flex-shrink: 0;
   padding: 6px;
   display: flex;
   flex-direction: column;
   gap: 2px;
   margin-top: 34px;
-  max-height: 220px;
+  max-height: 320px;
   overflow-y: auto;
 }
 
@@ -233,7 +237,8 @@
 
 /* State 4: Diff Preview & Describe Changes Card */
 .diff-card {
-  width: 420px;
+  width: 432px;
+  flex-shrink: 0;
   overflow: visible;
   position: relative;
 }

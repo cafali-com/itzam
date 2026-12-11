@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "itzam.panel",
+  "name": "Itzam",
+  "version": "0.1.0",
+  "author": "itzam",
+  "description": "Local-first writing assistant bar widget and quick popup card",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Itzam",
+    "description": "Itzam local writing assistant status and quick controls",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "tray"
+  }
+}

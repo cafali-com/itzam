@@ -7,7 +7,7 @@ pub mod windows;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SelectionBounds {
     pub x: f64,
     pub y: f64,

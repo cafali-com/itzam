@@ -46,6 +46,7 @@ pub struct AppState {
     /// Becomes `false` as soon as the user opens the Action Menu or Diff Card so typing/Enter
     /// inside the active menu is never dismissed by the global keyboard watcher.
     pub overlay_in_pill_only: Arc<std::sync::atomic::AtomicBool>,
+    pub last_overlay_shown_at: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
     pub installed_apps_cache: Arc<Mutex<Option<Vec<InstalledApp>>>>,
 }
 
@@ -97,6 +98,7 @@ pub fn reposition_overlay_for_size(
                 let _ = crate::platform::linux::position_overlay_with_size(
                     win,
                     anchor.and_then(|a| a.bounds.as_ref()),
+                    anchor.and_then(|a| a.cursor),
                     target_size,
                 );
                 return;
@@ -201,7 +203,23 @@ fn overlay_contains_logical_point(win: &WebviewWindow, x: f64, y: f64) -> bool {
     rect_contains_point(rx, ry, rw, rh, x, y)
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn tint_template_image(
+    template: &tauri::image::Image<'_>,
+    rgb: (u8, u8, u8),
+) -> tauri::image::Image<'static> {
+    let mut rgba = template.rgba().to_vec();
+    for px in rgba.chunks_exact_mut(4) {
+        if px[3] > 0 {
+            px[0] = rgb.0;
+            px[1] = rgb.1;
+            px[2] = rgb.2;
+        }
+    }
+    tauri::image::Image::new_owned(rgba, template.width(), template.height())
+}
+
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 fn is_app_ignored(ignored_apps: &[String], app_id: Option<&str>) -> bool {
     let Some(id) = app_id.map(str::trim).filter(|s| !s.is_empty()) else {
         return false;
@@ -234,15 +252,23 @@ fn present_overlay_session(
     let bounds = selection.bounds.clone();
     #[cfg(target_os = "macos")]
     let cursor = crate::platform::macos::MacOsBridge::current_cursor_position();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    let cursor = crate::platform::linux::current_cursor_position();
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let cursor: Option<(f64, f64)> = None;
 
     let anchor = OverlayAnchor {
         bounds: bounds.clone(),
         cursor,
     };
+    #[cfg(target_os = "linux")]
+    crate::platform::linux::reset_hyprland_overlay_origin();
+
     if let Ok(mut guard) = app.state::<AppState>().last_overlay_anchor.lock() {
         *guard = Some(anchor.clone());
+    }
+    if let Ok(mut guard) = app.state::<AppState>().last_overlay_shown_at.lock() {
+        *guard = Some(std::time::Instant::now());
     }
     app.state::<AppState>()
         .overlay_in_pill_only
@@ -257,17 +283,39 @@ fn present_overlay_session(
 
     if let Some(win) = app.get_webview_window("overlay") {
         let (init_w, init_h) = if start_in_menu {
-            (258.0, 284.0)
+            (274.0, 290.0)
         } else {
-            (62.0, 62.0)
+            (64.0, 64.0)
         };
+        #[cfg(target_os = "linux")]
+        let _ = win.set_resizable(true);
         let _ = win.set_size(Size::Logical(LogicalSize::new(init_w, init_h)));
+        #[cfg(not(target_os = "linux"))]
         reposition_overlay_for_size(&win, Some(&anchor), (init_w, init_h));
         if start_in_menu {
             let _ = win.show();
             let _ = win.set_focus();
+            #[cfg(target_os = "linux")]
+            crate::platform::linux::hyprland_focus_overlay();
         } else {
             show_overlay_window(&win);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let _ = win.set_resizable(true);
+            let _ = win.set_size(Size::Logical(LogicalSize::new(init_w, init_h)));
+            reposition_overlay_for_size(&win, Some(&anchor), (init_w, init_h));
+            let win_later = win.clone();
+            let anchor_later = anchor.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(45)).await;
+                let _ = win_later.set_resizable(true);
+                let _ = win_later.set_size(Size::Logical(LogicalSize::new(init_w, init_h)));
+                reposition_overlay_for_size(&win_later, Some(&anchor_later), (init_w, init_h));
+                if start_in_menu {
+                    crate::platform::linux::hyprland_focus_overlay();
+                }
+            });
         }
         let _ = app.emit("itzam://session", payload);
     }
@@ -332,6 +380,7 @@ pub fn run() {
         platform,
         last_overlay_anchor: Arc::new(std::sync::Mutex::new(None)),
         overlay_in_pill_only: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        last_overlay_shown_at: Arc::new(std::sync::Mutex::new(None)),
         installed_apps_cache: Arc::new(Mutex::new(None)),
     };
 
@@ -372,7 +421,6 @@ pub fn run() {
             ai.spawn_idle_reaper(idle_unload_secs.clone());
 
             // Configure the pre-warmed overlay window as non-activating / floating
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
             if let Some(overlay_win) = app.get_webview_window("overlay") {
                 #[cfg(target_os = "macos")]
                 if let Err(err) =
@@ -387,6 +435,32 @@ pub fn run() {
                 {
                     log::warn!("Failed to configure Windows non-activating overlay window: {err}");
                 }
+
+                // On Linux/Wayland, GTK3 locks xdg_toplevel min/max size when `resizable: false`,
+                // which blocks shrinking/growing between pill (62x62), menu (274x290), and diff (462x330).
+                #[cfg(target_os = "linux")]
+                {
+                    let _ = overlay_win.set_resizable(true);
+                    let dismiss_app = app.handle().clone();
+                    overlay_win.on_window_event(move |event| {
+                        if let tauri::WindowEvent::Focused(false) = event {
+                            let state = dismiss_app.state::<AppState>();
+                            let recently_shown = state
+                                .last_overlay_shown_at
+                                .lock()
+                                .ok()
+                                .and_then(|g| *g)
+                                .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(260));
+                            if !recently_shown {
+                                if let Some(win) = dismiss_app.get_webview_window("overlay") {
+                                    if win.is_visible().unwrap_or(false) {
+                                        let _ = win.hide();
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
             }
 
             // Register initial global shortcut
@@ -398,16 +472,216 @@ pub fn run() {
                 log::warn!("Initial global shortcut registration skipped: {err}");
             }
 
-            // Start Linux / Omarchy Unix socket listener (`itzam --trigger`) for Hyprland bindings
+            // Start Linux / Omarchy Unix socket listener (`itzam --trigger` + Omarchy panel IPC)
+            // + Wayland primary-selection & Hyprland focus/workspace dismiss watchers
             #[cfg(target_os = "linux")]
             {
                 let sock_app = app.handle().clone();
                 if let Err(err) = crate::platform::linux::start_trigger_socket_listener(Box::new(
-                    move || {
-                        trigger_overlay_from_hotkey(&sock_app);
+                    move |cmd| match cmd {
+                        "trigger" => {
+                            trigger_overlay_from_hotkey(&sock_app);
+                            Some("ok".into())
+                        }
+                        "settings" => {
+                            if let Some(win) = sock_app.get_webview_window("settings") {
+                                let _ = win.show();
+                                let _ = win.set_focus();
+                            }
+                            Some("ok".into())
+                        }
+                        "preview" => {
+                            let app_for_demo = sock_app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                let state = app_for_demo.state::<AppState>();
+                                let settings = state.settings.lock().await.clone();
+                                let sample = "Let's say that I want to build something really similar to Superhuman Go.";
+                                let profile = match_profile(
+                                    &settings.profiles,
+                                    Some("com.tinyspeck.slackmacgap"),
+                                    None,
+                                )
+                                .clone();
+                                let detected = detect_language(
+                                    sample,
+                                    &settings.languages,
+                                    profile.default_translate_to.as_deref(),
+                                );
+                                let selection = SelectionContext {
+                                    text: sample.into(),
+                                    is_editable: true,
+                                    bounds: None,
+                                    app_id: Some("com.tinyspeck.slackmacgap".into()),
+                                    app_name: Some("Slack".into()),
+                                    window_title: Some("Slack | #general".into()),
+                                };
+                                let _ = detected;
+                                present_overlay_session(&app_for_demo, selection, &settings, true);
+                            });
+                            Some("ok".into())
+                        }
+                        "unload" => {
+                            let ai_ref = sock_app.state::<AppState>().ai.clone();
+                            tauri::async_runtime::spawn(async move {
+                                let _ = ai_ref.unload().await;
+                            });
+                            Some("ok".into())
+                        }
+                        "toggle-enabled" => {
+                            let app_ref = sock_app.clone();
+                            let enabled = tauri::async_runtime::block_on(async move {
+                                let state = app_ref.state::<AppState>();
+                                let updated = {
+                                    let mut guard = state.settings.lock().await;
+                                    guard.trigger.enabled = !guard.trigger.enabled;
+                                    let _ = crate::settings::save_settings(&state.config_dir, &guard);
+                                    guard.clone()
+                                };
+                                let _ = app_ref.emit("itzam://settings-updated", &updated);
+                                updated.trigger.enabled
+                            });
+                            Some(format!("{{\"enabled\":{enabled}}}"))
+                        }
+                        "quit" => {
+                            let app_ref = sock_app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+                                app_ref.exit(0);
+                            });
+                            Some("ok".into())
+                        }
+                        "status" => {
+                            let app_ref = sock_app.clone();
+                            let json = tauri::async_runtime::block_on(async move {
+                                let state = app_ref.state::<AppState>();
+                                let settings = state.settings.lock().await.clone();
+                                let runtime = state.ai.runtime_info(&settings.models).await;
+                                let snooze = state.snooze.lock().await.status();
+                                let catalog = crate::ai::catalog::curated_catalog(&settings.models);
+                                let model_name = match settings.models.provider {
+                                    crate::settings::ProviderKind::LocalLlama => catalog
+                                        .iter()
+                                        .find(|m| m.id == settings.models.active_model_id)
+                                        .map(|m| m.name.clone())
+                                        .unwrap_or_else(|| settings.models.active_model_id.clone()),
+                                    _ => settings
+                                        .models
+                                        .external_model_name
+                                        .clone()
+                                        .unwrap_or_else(|| runtime.provider.clone()),
+                                };
+                                serde_json::json!({
+                                    "running": true,
+                                    "enabled": settings.trigger.enabled,
+                                    "provider": runtime.provider,
+                                    "model_name": model_name,
+                                    "runtime_status": runtime.status,
+                                    "shortcut": crate::platform::linux::format_shortcut_display(&settings.trigger.global_shortcut),
+                                    "snoozed": snooze.global_snoozed,
+                                })
+                                .to_string()
+                            });
+                            Some(json)
+                        }
+                        _ => None,
                     },
                 )) {
                     log::warn!("Failed to start Linux trigger socket listener: {err}");
+                }
+
+                let watcher_app = app.handle().clone();
+                if let Err(err) = crate::platform::linux::start_selection_watcher(Box::new(
+                    move |signal| {
+                        use crate::platform::linux::LinuxWatcherSignal;
+                        let app_handle = watcher_app.clone();
+                        match signal {
+                            LinuxWatcherSignal::WorkspaceChanged => {
+                                if let Some(win) = app_handle.get_webview_window("overlay") {
+                                    if win.is_visible().unwrap_or(false) {
+                                        let _ = win.hide();
+                                    }
+                                }
+                            }
+                            LinuxWatcherSignal::WindowChanged => {
+                                let state = app_handle.state::<AppState>();
+                                let pill_only = state
+                                    .overlay_in_pill_only
+                                    .load(std::sync::atomic::Ordering::Relaxed);
+                                // Do not dismiss the passive Trigger Pill on Hyprland `follow_mouse`
+                                // hover changes so users can travel across splits to click it after
+                                // `Super + A`; only dismiss focused Menu / Diff cards.
+                                if pill_only {
+                                    return;
+                                }
+                                let recently_shown = state
+                                    .last_overlay_shown_at
+                                    .lock()
+                                    .ok()
+                                    .and_then(|g| *g)
+                                    .is_some_and(|t| {
+                                        t.elapsed() < std::time::Duration::from_millis(260)
+                                    });
+                                if !recently_shown {
+                                    if let Some(win) = app_handle.get_webview_window("overlay") {
+                                        if win.is_visible().unwrap_or(false) {
+                                            let _ = win.hide();
+                                        }
+                                    }
+                                }
+                            }
+                            LinuxWatcherSignal::ClearPill => {
+                                let state = app_handle.state::<AppState>();
+                                if state
+                                    .overlay_in_pill_only
+                                    .load(std::sync::atomic::Ordering::Relaxed)
+                                {
+                                    if let Some(win) = app_handle.get_webview_window("overlay") {
+                                        if win.is_visible().unwrap_or(false) {
+                                            let _ = win.hide();
+                                        }
+                                    }
+                                }
+                            }
+                            LinuxWatcherSignal::Selection(selection) => {
+                                tauri::async_runtime::spawn(async move {
+                                    if selection.text.trim().is_empty() {
+                                        return;
+                                    }
+                                    let state = app_handle.state::<AppState>();
+                                    let settings = state.settings.lock().await.clone();
+                                    if !settings.trigger.enabled {
+                                        return;
+                                    }
+                                    if is_app_ignored(
+                                        &settings.trigger.ignored_apps,
+                                        selection.app_id.as_deref(),
+                                    ) {
+                                        return;
+                                    }
+                                    let suppressed = state
+                                        .snooze
+                                        .lock()
+                                        .await
+                                        .is_suppressed(selection.app_id.as_deref());
+                                    if suppressed {
+                                        return;
+                                    }
+                                    let should_show = if selection.is_editable {
+                                        settings.trigger.auto_show_editable
+                                            || settings.trigger.auto_show_all_apps
+                                    } else {
+                                        settings.trigger.auto_show_all_apps
+                                    };
+                                    if !should_show {
+                                        return;
+                                    }
+                                    present_overlay_session(&app_handle, selection, &settings, false);
+                                });
+                            }
+                        }
+                    },
+                )) {
+                    log::warn!("Failed to start Linux Wayland selection watcher: {err}");
                 }
             }
 
@@ -535,8 +809,19 @@ pub fn run() {
                     }
                     "preview_overlay" => {
                         if let Some(win) = app.get_webview_window("overlay") {
+                            let _ = win.set_size(Size::Logical(LogicalSize::new(62.0, 62.0)));
+                            #[cfg(not(target_os = "linux"))]
                             let _ = win.center();
                             show_overlay_window(&win);
+                            #[cfg(target_os = "linux")]
+                            {
+                                reposition_overlay_for_size(&win, None, (62.0, 62.0));
+                                let win_later = win.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    tokio::time::sleep(std::time::Duration::from_millis(35)).await;
+                                    reposition_overlay_for_size(&win_later, None, (62.0, 62.0));
+                                });
+                            }
                             let _ = app.emit("itzam://trigger-demo", ());
                         }
                     }
@@ -557,12 +842,47 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             {
                 tray_builder = tray_builder.icon_templated(tray_icon);
+                tray_builder.build(app)?;
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "linux")]
+            if !crate::platform::linux::has_omarchy_panel_plugin() {
+                let initial_rgb = crate::platform::linux::detect_tray_icon_rgb();
+                tray_builder = tray_builder
+                    .title("Itzam — Local Writing Assistant")
+                    .icon(tint_template_image(&tray_icon, initial_rgb));
+                let tray = tray_builder.build(app)?;
+
+                // Keep the tray glyph synced with Omarchy theme changes (dark <-> light)
+                if crate::platform::linux::omarchy_colors_toml_path().is_some() {
+                    let template_rgba = tray_icon.rgba().to_vec();
+                    let template_w = tray_icon.width();
+                    let template_h = tray_icon.height();
+                    let _ = std::thread::Builder::new()
+                        .name("itzam-omarchy-tray-theme".into())
+                        .spawn(move || {
+                            let template = tauri::image::Image::new_owned(
+                                template_rgba,
+                                template_w,
+                                template_h,
+                            );
+                            let mut current_rgb = initial_rgb;
+                            loop {
+                                std::thread::sleep(std::time::Duration::from_secs(2));
+                                let next_rgb = crate::platform::linux::detect_tray_icon_rgb();
+                                if next_rgb != current_rgb {
+                                    current_rgb = next_rgb;
+                                    let _ = tray
+                                        .set_icon(Some(tint_template_image(&template, next_rgb)));
+                                }
+                            }
+                        });
+                }
+            }
+            #[cfg(all(not(target_os = "macos"), not(target_os = "linux")))]
             {
-                tray_builder = tray_builder.icon(tray_icon);
+                tray_builder = tray_builder.icon(tint_template_image(&tray_icon, (255, 255, 255)));
+                tray_builder.build(app)?;
             }
-            tray_builder.build(app)?;
 
             // Show Settings window on first launch so user sees onboarding / Model Library
             if !initial_settings.general.onboarding_completed {
@@ -620,7 +940,28 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::is_app_ignored;
+    use super::{is_app_ignored, tint_template_image};
+
+    #[test]
+    fn tint_template_image_recolors_visible_pixels_and_preserves_alpha() {
+        let raw = vec![
+            0, 0, 0, 0, // transparent pixel
+            0, 0, 0, 128, // semi-transparent edge pixel
+            0, 0, 0, 255, // opaque glyph pixel
+            10, 20, 30, 0, // transparent pixel with nonzero rgb
+        ];
+        let img = tauri::image::Image::new_owned(raw, 2, 2);
+        let tinted = tint_template_image(&img, (0xdd, 0xf7, 0xff));
+        assert_eq!(
+            tinted.rgba(),
+            &[
+                0, 0, 0, 0,
+                0xdd, 0xf7, 0xff, 128,
+                0xdd, 0xf7, 0xff, 255,
+                10, 20, 30, 0,
+            ]
+        );
+    }
 
     #[test]
     fn ignored_apps_matches_case_insensitively_and_skips_blanks() {

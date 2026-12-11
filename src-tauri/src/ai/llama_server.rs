@@ -271,26 +271,53 @@ impl LlamaServerManager {
             settings.active_model_id
         );
 
-        let child = match Command::new(&bin)
-            .args([
-                "-m",
-                &model,
-                "--host",
-                "127.0.0.1",
-                "--port",
-                &LOCAL_LLAMA_PORT.to_string(),
-                "--ctx-size",
-                "4096",
-                "--flash-attn",
-                "on",
-                "--reasoning-budget",
-                "0",
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-        {
+        let mut cmd = Command::new(&bin);
+        cmd.args([
+            "-m",
+            &model,
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &LOCAL_LLAMA_PORT.to_string(),
+            "--ctx-size",
+            "4096",
+            "--flash-attn",
+            "on",
+            "--reasoning-budget",
+            "0",
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+
+        // Ensure bundled sibling shared libraries (libllama.so, libggml*.so, .dylib) next to
+        // llama-server resolve even when RPATH/$ORIGIN isn't embedded in the archive binary.
+        if let Some(bin_dir) = bin.parent() {
+            #[cfg(target_os = "linux")]
+            {
+                let mut ld_path = bin_dir.as_os_str().to_os_string();
+                if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
+                    if !existing.is_empty() {
+                        ld_path.push(":");
+                        ld_path.push(existing);
+                    }
+                }
+                cmd.env("LD_LIBRARY_PATH", ld_path);
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let mut dyld_path = bin_dir.as_os_str().to_os_string();
+                if let Some(existing) = std::env::var_os("DYLD_LIBRARY_PATH") {
+                    if !existing.is_empty() {
+                        dyld_path.push(":");
+                        dyld_path.push(existing);
+                    }
+                }
+                cmd.env("DYLD_LIBRARY_PATH", dyld_path);
+            }
+        }
+
+        let child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
                 let msg = format!("spawn llama-server failed: {e}");

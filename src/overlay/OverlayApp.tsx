@@ -58,6 +58,32 @@ export function OverlayApp() {
 
   let lastOverlaySize: [number, number] | null = null;
   let copiedTimer: number | undefined;
+  let resizeDebounceTimer: number | undefined;
+  let stageRef: HTMLElement | undefined;
+
+  function requestOverlayResize(width: number, height: number, minDelta = 2) {
+    const w = Math.max(64, Math.min(680, Math.ceil(width)));
+    const h = Math.max(64, Math.min(580, Math.ceil(height)));
+    if (
+      lastOverlaySize &&
+      Math.abs(lastOverlaySize[0] - w) < minDelta &&
+      Math.abs(lastOverlaySize[1] - h) < minDelta
+    ) {
+      return;
+    }
+    lastOverlaySize = [w, h];
+    void api.resizeOverlay(w, h).catch(() => {});
+  }
+
+  function measureStageAndResize(minDelta = 2) {
+    if (!stageRef) return;
+    const rect = stageRef.getBoundingClientRect();
+    const w = Math.max(rect.width, stageRef.scrollWidth);
+    const h = Math.max(rect.height, stageRef.scrollHeight);
+    if (w >= 40 && h >= 40) {
+      requestOverlayResize(w + 2, h + 2, minDelta);
+    }
+  }
 
   const enabledActions = createMemo<WritingAction[]>(() =>
     (settings()?.actions ?? []).filter((a) => a.enabled),
@@ -99,44 +125,23 @@ export function OverlayApp() {
     () => settings()?.languages.pinned_translate_languages ?? ["English", "Spanish"],
   );
 
-  // Smoothly resize the native overlay window whenever HUD geometry changes
+  // Measure the rendered DOM once per phase/panel transition (avoiding double estimate+DOM jumps
+  // and preventing per-token resize storms while streaming on Wayland/Hyprland).
   createEffect(() => {
-    const currentPhase = phase();
-    const currentSide = sidePanel();
-    const actionCount = enabledActions().length;
-    const langCount = pinnedLanguages().length;
+    const _phase = phase();
+    const _side = sidePanel();
+    const _actionCount = enabledActions().length;
+    const _langCount = pinnedLanguages().length;
+    const _err = errorMsg();
+    const _profileOpen = profileMenuOpen();
+    void _phase;
+    void _side;
+    void _actionCount;
+    void _langCount;
+    void _err;
+    void _profileOpen;
 
-    let width = 62;
-    let height = 62;
-
-    if (currentPhase === "pill") {
-      width = 62;
-      height = 62;
-    } else if (currentPhase === "menu") {
-      const menuNeededHeight = Math.max(284, Math.min(436, 100 + actionCount * 38));
-      if (currentSide !== "none") {
-        const subItems = currentSide === "translate" ? langCount : 3;
-        const subNeededHeight = Math.max(284, Math.min(436, 82 + subItems * 36));
-        width = 486;
-        height = Math.max(menuNeededHeight, subNeededHeight);
-      } else {
-        width = 258;
-        height = menuNeededHeight;
-      }
-    } else if (currentPhase === "diff") {
-      width = 454;
-      height = 304;
-    }
-
-    if (
-      lastOverlaySize &&
-      lastOverlaySize[0] === width &&
-      lastOverlaySize[1] === height
-    ) {
-      return;
-    }
-    lastOverlaySize = [width, height];
-    void api.resizeOverlay(width, height).catch(() => {});
+    requestAnimationFrame(() => measureStageAndResize(2));
   });
 
   onMount(async () => {
@@ -307,7 +312,29 @@ export function OverlayApp() {
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("click", onWindowClick);
 
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (resizeDebounceTimer !== undefined) {
+              window.clearTimeout(resizeDebounceTimer);
+            }
+            const delay = isStreaming() ? 90 : 16;
+            const threshold = isStreaming() ? 10 : 3;
+            resizeDebounceTimer = window.setTimeout(() => {
+              resizeDebounceTimer = undefined;
+              measureStageAndResize(threshold);
+            }, delay);
+          })
+        : null;
+    if (resizeObserver && stageRef) {
+      resizeObserver.observe(stageRef);
+    }
+
     onCleanup(() => {
+      if (resizeDebounceTimer !== undefined) {
+        window.clearTimeout(resizeDebounceTimer);
+      }
+      resizeObserver?.disconnect();
       unlistenSettings();
       unlistenSession();
       unlistenDemo();
@@ -508,7 +535,7 @@ export function OverlayApp() {
     "Spanish";
 
   return (
-    <main class="overlay-stage">
+    <main class="overlay-stage" ref={stageRef}>
       <Show when={phase() === "pill"}>
         <button
           class="trigger-pill"

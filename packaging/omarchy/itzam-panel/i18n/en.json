@@ -1,0 +1,18 @@
+{
+  "tooltip": "Itzam — Local Writing Assistant",
+  "status.active": "AUTO-SHOW ON",
+  "status.paused": "SHORTCUT ONLY",
+  "status.offline": "OFFLINE",
+  "row.autoShow": "Auto-show HUD",
+  "row.model": "Model",
+  "row.engine": "Engine",
+  "row.shortcut": "Shortcut",
+  "engine.ready": "Loaded",
+  "engine.starting": "Starting…",
+  "engine.sleeping": "Sleeping",
+  "engine.error": "Error",
+  "action.preview": "Preview Overlay HUD",
+  "action.unload": "Unload Local Model",
+  "action.settings": "Settings",
+  "action.quit": "Quit Itzam"
+}

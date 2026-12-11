@@ -299,6 +299,17 @@ pub async fn update_global_shortcut(
     let trimmed = shortcut.trim().to_string();
     let previous = state.settings.lock().await.trigger.global_shortcut.clone();
 
+    #[cfg(target_os = "linux")]
+    if crate::platform::linux::is_hyprland_session() {
+        if trimmed.is_empty() {
+            return Err("Global shortcut cannot be empty".into());
+        }
+        crate::platform::linux::install_hyprland_config_for_shortcut(&trimmed)?;
+    } else {
+        apply_global_shortcut(&app, Some(&previous), &trimmed)?;
+    }
+
+    #[cfg(not(target_os = "linux"))]
     apply_global_shortcut(&app, Some(&previous), &trimmed)?;
 
     let updated = {
@@ -320,13 +331,15 @@ fn resolved_log_dir(app: &AppHandle) -> PathBuf {
 }
 
 #[tauri::command]
-pub async fn install_hyprland_config() -> Result<String, String> {
+pub async fn install_hyprland_config(state: State<'_, AppState>) -> Result<String, String> {
     #[cfg(target_os = "linux")]
     {
-        crate::platform::linux::install_hyprland_config()
+        let shortcut = state.settings.lock().await.trigger.global_shortcut.clone();
+        crate::platform::linux::install_hyprland_config_for_shortcut(&shortcut)
     }
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = state;
         Err("Hyprland integration is only available on Linux / Omarchy.".into())
     }
 }
@@ -379,6 +392,8 @@ pub async fn resize_overlay(
         .swap(is_pill, std::sync::atomic::Ordering::Relaxed);
 
     if let Some(win) = app.get_webview_window("overlay") {
+        #[cfg(target_os = "linux")]
+        let _ = win.set_resizable(true);
         win.set_size(Size::Logical(LogicalSize::new(clamped_w, clamped_h)))
             .map_err(|e| format!("Failed to resize overlay window: {e}"))?;
         let anchor = state
@@ -393,6 +408,8 @@ pub async fn resize_overlay(
         // always register immediately and never leak Enter into the underlying app.
         if was_pill && !is_pill {
             let _ = win.set_focus();
+            #[cfg(target_os = "linux")]
+            crate::platform::linux::hyprland_focus_overlay();
         }
     }
     Ok(())
@@ -774,18 +791,53 @@ pub fn open_demo_overlay(app: AppHandle, state: State<'_, AppState>) {
         start_in_menu: false,
     };
 
+    #[cfg(target_os = "linux")]
+    crate::platform::linux::reset_hyprland_overlay_origin();
+
     if let Ok(mut guard) = state.last_overlay_anchor.lock() {
-        *guard = None;
+        #[cfg(target_os = "linux")]
+        let cursor = crate::platform::linux::current_cursor_position();
+        #[cfg(not(target_os = "linux"))]
+        let cursor = None;
+        *guard = Some(crate::OverlayAnchor {
+            bounds: None,
+            cursor,
+        });
     }
+    if let Ok(mut guard) = state.last_overlay_shown_at.lock() {
+        *guard = Some(std::time::Instant::now());
+    }
+    state
+        .overlay_in_pill_only
+        .store(true, std::sync::atomic::Ordering::Relaxed);
 
     if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.set_size(Size::Logical(LogicalSize::new(64.0, 64.0)));
+        #[cfg(not(target_os = "linux"))]
         let _ = win.center();
         show_overlay_window(&win);
+        #[cfg(target_os = "linux")]
+        {
+            let anchor = state.last_overlay_anchor.lock().ok().and_then(|g| g.clone());
+            let _ = win.set_resizable(true);
+            let _ = win.set_size(Size::Logical(LogicalSize::new(64.0, 64.0)));
+            crate::reposition_overlay_for_size(&win, anchor.as_ref(), (64.0, 64.0));
+            let win_later = win.clone();
+            let anchor_later = anchor.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(45)).await;
+                let _ = win_later.set_resizable(true);
+                let _ = win_later.set_size(Size::Logical(LogicalSize::new(64.0, 64.0)));
+                crate::reposition_overlay_for_size(&win_later, anchor_later.as_ref(), (64.0, 64.0));
+            });
+        }
         let _ = app.emit("itzam://session", payload);
     }
 }
 
 pub fn hide_overlay_window(app: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    crate::platform::linux::reset_hyprland_overlay_origin();
     if let Some(win) = app.get_webview_window("overlay") {
         let _ = win.hide();
         #[cfg(target_os = "macos")]

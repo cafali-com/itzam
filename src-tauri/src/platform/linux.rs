@@ -5,9 +5,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Tracks the last external Hyprland window (`address` + whether it's a terminal)
 /// so Itzam can refocus the exact tiled window and send `CTRL+V` / `CTRL_SHIFT+V`.
@@ -18,6 +18,16 @@ struct HyprlandTarget {
 }
 
 static LAST_HYPRLAND_TARGET: Mutex<Option<HyprlandTarget>> = Mutex::new(None);
+/// Stores the overlay's current top-left `(x, y)` on Hyprland so in-place expansions
+/// (pill -> menu -> submenu -> diff) keep the card anchored cleanly without jumping around.
+static LAST_HYPRLAND_OVERLAY_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+
+/// Clear cached overlay top-left position when a new overlay session starts or hides.
+pub fn reset_hyprland_overlay_origin() {
+    if let Ok(mut guard) = LAST_HYPRLAND_OVERLAY_POS.lock() {
+        *guard = None;
+    }
+}
 
 /// Path to the local Unix domain socket used by `itzam --trigger` on Linux / Omarchy.
 pub fn trigger_socket_path() -> PathBuf {
@@ -41,9 +51,10 @@ pub fn send_trigger_to_running_instance() -> bool {
 }
 
 /// Spawn the background Unix socket listener that handles `itzam --trigger` pings
-/// from Hyprland/Omarchy keybindings (`bindd = SUPER SHIFT, G, ..., exec, itzam --trigger`).
+/// and Omarchy bar-panel control commands (`status`, `settings`, `preview`, `unload`,
+/// `toggle-enabled`, `quit`) over `$XDG_RUNTIME_DIR/itzam.sock`.
 pub fn start_trigger_socket_listener(
-    on_trigger: Box<dyn Fn() + Send + Sync + 'static>,
+    on_command: Box<dyn Fn(&str) -> Option<String> + Send + Sync + 'static>,
 ) -> Result<(), String> {
     let sock = trigger_socket_path();
     if sock.exists() {
@@ -56,10 +67,21 @@ pub fn start_trigger_socket_listener(
         .name("itzam-trigger-socket".into())
         .spawn(move || {
             for conn in listener.incoming().flatten() {
-                let mut reader = BufReader::new(conn);
+                let _ = conn.set_read_timeout(Some(Duration::from_millis(250)));
+                let _ = conn.set_write_timeout(Some(Duration::from_millis(250)));
+                let mut reader = BufReader::new(&conn);
                 let mut line = String::new();
-                if reader.read_line(&mut line).is_ok() && line.trim() == "trigger" {
-                    on_trigger();
+                if reader.read_line(&mut line).is_ok() {
+                    let cmd = line.trim();
+                    if !cmd.is_empty() {
+                        if let Some(reply) = on_command(cmd) {
+                            let mut writer = &conn;
+                            let _ = writer.write_all(reply.as_bytes());
+                            if !reply.ends_with('\n') {
+                                let _ = writer.write_all(b"\n");
+                            }
+                        }
+                    }
                 }
             }
         })
@@ -69,6 +91,24 @@ pub fn start_trigger_socket_listener(
     Ok(())
 }
 
+/// Detect whether the native Omarchy Quickshell `itzam-panel` bar plugin is installed
+/// so Itzam doesn't show a duplicate standard tray icon beside its Omarchy panel widget.
+pub fn has_omarchy_panel_plugin() -> bool {
+    let config_home = std::env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|h| h.join(".config")));
+    let Some(cfg) = config_home else {
+        return false;
+    };
+    cfg.join("omarchy")
+        .join("plugins")
+        .join("itzam-panel")
+        .join("manifest.json")
+        .exists()
+}
+
 /// Detect whether Itzam is running inside a Hyprland compositor (e.g. Omarchy Linux).
 pub fn is_hyprland_session() -> bool {
     std::env::var("HYPRLAND_INSTANCE_SIGNATURE")
@@ -76,46 +116,260 @@ pub fn is_hyprland_session() -> bool {
         && command_exists("hyprctl")
 }
 
-/// Canonical Hyprland / Omarchy configuration snippet (`~/.config/hypr/itzam.conf`).
-pub fn hyprland_config_snippet() -> &'static str {
-    "# Itzam — Omarchy / Hyprland Integration\n\
-     bindd = SUPER SHIFT, G, Itzam Rewrite, exec, itzam --trigger\n\
-     windowrulev2 = float, title:^(Itzam Overlay)$\n\
-     windowrulev2 = pin, title:^(Itzam Overlay)$\n\
-     windowrulev2 = noborder, title:^(Itzam Overlay)$\n\
-     windowrulev2 = noshadow, title:^(Itzam Overlay)$\n\
-     windowrulev2 = noanim, title:^(Itzam Overlay)$\n\
-     windowrulev2 = stayfocused, title:^(Itzam Overlay)$\n"
+/// Path to Omarchy's active theme palette (`$XDG_STATE_HOME/omarchy/current/theme/colors.toml`).
+pub fn omarchy_colors_toml_path() -> Option<PathBuf> {
+    if let Ok(state_home) = std::env::var("XDG_STATE_HOME") {
+        if !state_home.trim().is_empty() {
+            let candidate = PathBuf::from(state_home)
+                .join("omarchy")
+                .join("current")
+                .join("theme")
+                .join("colors.toml");
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+    }
+    let home = dirs::home_dir()?;
+    let candidate = home
+        .join(".local")
+        .join("state")
+        .join("omarchy")
+        .join("current")
+        .join("theme")
+        .join("colors.toml");
+    if candidate.exists() {
+        Some(candidate)
+    } else {
+        None
+    }
 }
 
-/// Install `~/.config/hypr/itzam.conf` and add a `source = ~/.config/hypr/itzam.conf`
-/// line to `~/.config/hypr/hyprland.conf` if missing, then reload Hyprland.
-pub fn install_hyprland_config() -> Result<String, String> {
+/// Parse a `#RRGGBB` (or `#RRGGBBAA`) hex color string into `(r, g, b)`.
+pub(crate) fn parse_hex_rgb(raw: &str) -> Option<(u8, u8, u8)> {
+    let trimmed = raw
+        .trim()
+        .trim_matches(|c| c == '"' || c == '\'')
+        .strip_prefix('#')?;
+    if trimmed.len() != 6 && trimmed.len() != 8 {
+        return None;
+    }
+    let r = u8::from_str_radix(&trimmed[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&trimmed[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&trimmed[4..6], 16).ok()?;
+    Some((r, g, b))
+}
+
+/// Extract the `foreground = "#RRGGBB"` color from an Omarchy `colors.toml` file.
+pub(crate) fn parse_omarchy_foreground(content: &str) -> Option<(u8, u8, u8)> {
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((key, value)) = trimmed.split_once('=') {
+            if key.trim() == "foreground" {
+                let value_clean = value
+                    .trim()
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or(value.trim());
+                if let Some(rgb) = parse_hex_rgb(value_clean) {
+                    return Some(rgb);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Resolve the ideal RGB tint for the monochrome Linux tray icon.
+///
+/// Omarchy's Quickshell tray only auto-recolors icons whose freedesktop name ends in
+/// `-symbolic`, whereas Tauri's `tray-icon` crate writes `tray-icon-<id>-<counter>.png`.
+/// Reading Omarchy's active `colors.toml` `foreground` matches the bar's exact foreground
+/// on both dark and light themes; outside Omarchy we default to crisp white `(255, 255, 255)`.
+pub fn detect_tray_icon_rgb() -> (u8, u8, u8) {
+    omarchy_colors_toml_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|raw| parse_omarchy_foreground(&raw))
+        .unwrap_or((255, 255, 255))
+}
+
+/// Resolve the command string for Hyprland bindings (`itzam --trigger` when installed on PATH,
+/// or the absolute executable path during local dev runs).
+fn resolved_trigger_command() -> String {
+    if command_exists("itzam") {
+        return "itzam --trigger".to_string();
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(s) = exe.to_str() {
+            return format!("{s} --trigger");
+        }
+    }
+    "itzam --trigger".to_string()
+}
+
+/// Convert an Itzam shortcut string (e.g. `"Super+Shift+R"`, `"CommandOrControl+Shift+G"`,
+/// `"Alt+Shift+E"`) into Omarchy Lua binding syntax (`"SUPER + SHIFT + R"`).
+pub(crate) fn format_shortcut_for_hyprland_lua(shortcut: &str) -> String {
+    let parts: Vec<String> = shortcut
+        .split('+')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| match p.to_ascii_lowercase().as_str() {
+            "super" | "meta" | "cmd" | "command" => "SUPER".to_string(),
+            "ctrl" | "control" | "commandorcontrol" | "cmdorctrl" => "CTRL".to_string(),
+            "shift" => "SHIFT".to_string(),
+            "alt" | "option" => "ALT".to_string(),
+            other => other.to_ascii_uppercase(),
+        })
+        .collect();
+    if parts.is_empty() {
+        "SUPER + SHIFT + R".to_string()
+    } else {
+        parts.join(" + ")
+    }
+}
+
+/// Convert an Itzam shortcut string into Hyprland `.conf` `bindd` format (`("SUPER SHIFT", "R")`).
+pub(crate) fn format_shortcut_for_hyprland_conf(shortcut: &str) -> (String, String) {
+    let lua = format_shortcut_for_hyprland_lua(shortcut);
+    let tokens: Vec<&str> = lua.split(" + ").collect();
+    if tokens.len() >= 2 {
+        let mods = tokens[..tokens.len() - 1].join(" ");
+        let key = tokens[tokens.len() - 1].to_string();
+        (mods, key)
+    } else {
+        ("SUPER SHIFT".to_string(), "R".to_string())
+    }
+}
+
+/// Format an Itzam shortcut string for crisp human-readable display (`"Super + Shift + R"`).
+pub fn format_shortcut_display(shortcut: &str) -> String {
+    let parts: Vec<String> = shortcut
+        .split('+')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| match p.to_ascii_lowercase().as_str() {
+            "super" | "meta" | "cmd" | "command" => "Super".to_string(),
+            "ctrl" | "control" | "commandorcontrol" | "cmdorctrl" => "Ctrl".to_string(),
+            "shift" => "Shift".to_string(),
+            "alt" | "option" => "Alt".to_string(),
+            other => other.to_ascii_uppercase(),
+        })
+        .collect();
+    if parts.is_empty() {
+        "Super + Shift + R".to_string()
+    } else {
+        parts.join(" + ")
+    }
+}
+
+/// Canonical Omarchy Lua Hyprland snippet (`~/.config/hypr/itzam.lua`).
+/// Syncs with the app's configured shortcut and disables Omarchy's `hyprbars` titlebar,
+/// border, blur, shadow, focus-follows-mouse interference, and animations on the floating HUD.
+pub fn omarchy_hyprland_lua_snippet(shortcut: &str, trigger_cmd: &str) -> String {
+    let bind_keys = format_shortcut_for_hyprland_lua(shortcut);
+    format!(
+        "-- Itzam — Omarchy / Hyprland Integration\n\
+         -- Global trigger shortcut (<1 ms Unix socket wakeup to running Itzam instance)\n\
+         o.bind(\"{bind_keys}\", \"Itzam Rewrite\", \"{trigger_cmd}\")\n\
+         \n\
+         -- Keep Itzam's floating HUD frameless, transparent, blur-free, and non-stealing\n\
+         o.window({{ class = \"^itzam$\", title = \"^Itzam Overlay$\" }}, {{\n\
+           float = true,\n\
+           pin = true,\n\
+           border_size = 0,\n\
+           no_blur = true,\n\
+           no_shadow = true,\n\
+           no_anim = true,\n\
+           no_dim = true,\n\
+           no_initial_focus = true,\n\
+           no_follow_mouse = true,\n\
+           opacity = \"1.0 override 1.0 override\",\n\
+           [\"hyprbars:no_bar\"] = true,\n\
+         }})\n"
+    )
+}
+
+/// Canonical Hyprland 0.53+ `.conf` snippet (`~/.config/hypr/itzam.conf`) for non-Omarchy setups.
+pub fn hyprland_config_snippet_for_shortcut(shortcut: &str, trigger_cmd: &str) -> String {
+    let (mods, key) = format_shortcut_for_hyprland_conf(shortcut);
+    format!(
+        "# Itzam — Hyprland Integration (Hyprland 0.53+)\n\
+         bindd = {mods}, {key}, Itzam Rewrite, exec, {trigger_cmd}\n\
+         windowrule = match:class ^itzam$, match:title ^Itzam Overlay$, float on\n\
+         windowrule = match:class ^itzam$, match:title ^Itzam Overlay$, pin on\n\
+         windowrule = match:class ^itzam$, match:title ^Itzam Overlay$, border_size 0\n\
+         windowrule = match:class ^itzam$, match:title ^Itzam Overlay$, no_blur on\n\
+         windowrule = match:class ^itzam$, match:title ^Itzam Overlay$, no_shadow on\n\
+         windowrule = match:class ^itzam$, match:title ^Itzam Overlay$, no_anim on\n\
+         windowrule = match:class ^itzam$, match:title ^Itzam Overlay$, no_dim on\n\
+         windowrule = match:class ^itzam$, match:title ^Itzam Overlay$, no_initial_focus on\n\
+         windowrule = match:class ^itzam$, match:title ^Itzam Overlay$, no_follow_mouse on\n\
+         windowrule = match:class ^itzam$, match:title ^Itzam Overlay$, opacity 1.0 override 1.0 override\n"
+    )
+}
+
+/// Install Hyprland integration synced to `shortcut` and reload Hyprland:
+/// - On **Omarchy** (`~/.config/hypr/hyprland.lua` exists): writes `~/.config/hypr/itzam.lua`
+///   and appends `require("hypr.itzam")` to `hyprland.lua` if missing.
+/// - On **classic Hyprland** (`hyprland.conf`): writes `~/.config/hypr/itzam.conf` and appends
+///   `source = ~/.config/hypr/itzam.conf` if missing.
+pub fn install_hyprland_config_for_shortcut(shortcut: &str) -> Result<String, String> {
     let home = dirs::home_dir().ok_or_else(|| "Unable to locate home directory".to_string())?;
     let hypr_dir = home.join(".config").join("hypr");
     std::fs::create_dir_all(&hypr_dir)
         .map_err(|e| format!("Failed to create ~/.config/hypr: {e}"))?;
 
-    let itzam_conf = hypr_dir.join("itzam.conf");
-    std::fs::write(&itzam_conf, hyprland_config_snippet())
-        .map_err(|e| format!("Failed to write {}: {e}", itzam_conf.display()))?;
+    let trigger_cmd = resolved_trigger_command();
+    let lua_main = hypr_dir.join("hyprland.lua");
+    let installed_path = if lua_main.exists() {
+        let itzam_lua = hypr_dir.join("itzam.lua");
+        std::fs::write(
+            &itzam_lua,
+            omarchy_hyprland_lua_snippet(shortcut, &trigger_cmd),
+        )
+        .map_err(|e| format!("Failed to write {}: {e}", itzam_lua.display()))?;
 
-    let main_conf = hypr_dir.join("hyprland.conf");
-    let source_line = "source = ~/.config/hypr/itzam.conf";
-    if main_conf.exists() {
-        let existing = std::fs::read_to_string(&main_conf).unwrap_or_default();
-        if !existing.contains("itzam.conf") {
+        let existing = std::fs::read_to_string(&lua_main).unwrap_or_default();
+        if !existing.contains("hypr.itzam") {
             let mut updated = existing;
             if !updated.ends_with('\n') {
                 updated.push('\n');
             }
-            updated.push_str("\n# Itzam local writing assistant\n");
-            updated.push_str(source_line);
-            updated.push('\n');
-            std::fs::write(&main_conf, updated)
-                .map_err(|e| format!("Failed to update hyprland.conf: {e}"))?;
+            updated.push_str("\n-- Itzam local writing assistant\nrequire(\"hypr.itzam\")\n");
+            std::fs::write(&lua_main, updated)
+                .map_err(|e| format!("Failed to update hyprland.lua: {e}"))?;
         }
-    }
+        itzam_lua
+    } else {
+        let itzam_conf = hypr_dir.join("itzam.conf");
+        std::fs::write(
+            &itzam_conf,
+            hyprland_config_snippet_for_shortcut(shortcut, &trigger_cmd),
+        )
+        .map_err(|e| format!("Failed to write {}: {e}", itzam_conf.display()))?;
+
+        let main_conf = hypr_dir.join("hyprland.conf");
+        let source_line = "source = ~/.config/hypr/itzam.conf";
+        if main_conf.exists() {
+            let existing = std::fs::read_to_string(&main_conf).unwrap_or_default();
+            if !existing.contains("itzam.conf") {
+                let mut updated = existing;
+                if !updated.ends_with('\n') {
+                    updated.push('\n');
+                }
+                updated.push_str("\n# Itzam local writing assistant\n");
+                updated.push_str(source_line);
+                updated.push('\n');
+                std::fs::write(&main_conf, updated)
+                    .map_err(|e| format!("Failed to update hyprland.conf: {e}"))?;
+            }
+        }
+        itzam_conf
+    };
 
     if command_exists("hyprctl") {
         let _ = Command::new("hyprctl")
@@ -126,7 +380,271 @@ pub fn install_hyprland_config() -> Result<String, String> {
             .status();
     }
 
-    Ok(itzam_conf.to_string_lossy().into_owned())
+    Ok(installed_path.to_string_lossy().into_owned())
+}
+
+pub fn install_hyprland_config() -> Result<String, String> {
+    install_hyprland_config_for_shortcut("Super+Shift+R")
+}
+
+/// Signals emitted by the Wayland primary-selection & Hyprland event watchers so highlighting
+/// text pops up the passive Trigger Pill and workspace/focus transitions dismiss cleanly.
+#[derive(Debug)]
+pub enum LinuxWatcherSignal {
+    Selection(SelectionContext),
+    ClearPill,
+    WindowChanged,
+    WorkspaceChanged,
+}
+
+/// Run a Hyprland 0.57+ Lua dispatcher expression (`hyprctl dispatch '<lua_expr>'`), falling back
+/// to classic Hyprland `.conf` syntax (`hyprctl dispatch <legacy_name> <legacy_arg>`) on older installs.
+fn hyprland_dispatch_lua_or_legacy(
+    lua_expr: &str,
+    legacy_name: &str,
+    legacy_arg: &str,
+) -> bool {
+    if Command::new("hyprctl")
+        .args(["dispatch", lua_expr])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return true;
+    }
+    Command::new("hyprctl")
+        .args(["dispatch", legacy_name, legacy_arg])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// Parse `org.fcitx.Fcitx.Controller1.DebugInfo` output to check whether ANY Wayland/X11/D-Bus
+/// input context currently has text-input focus (`focus:1`).
+///
+/// On Wayland (`zwp_text_input_v3`), browsers (Chrome/Firefox), Telegram, Electron, GTK, and Qt
+/// only activate an input context when an editable text input (`<input>`, `<textarea>`,
+/// `contenteditable`, message box) has focus — static webpage selections report `focus:0`.
+pub(crate) fn parse_fcitx5_has_focused_ic(debug_info: &str) -> bool {
+    debug_info.contains("focus:1")
+}
+
+/// Determine whether the active Linux window's currently focused element is an editable text input.
+/// - Terminals are always treated as non-editable for safe read-only defaults.
+/// - When Fcitx5 is running (standard on Omarchy via `omarchy-fcitx5.service`), queries its
+///   live `text-input-v3` focus state (`focus:1` vs `focus:0`) in <3 ms so selecting static
+///   text on web pages never auto-pops the HUD.
+/// - Outside Fcitx5, falls back to `!is_terminal`.
+fn detect_linux_input_editable(is_terminal: bool) -> bool {
+    if is_terminal {
+        return false;
+    }
+    if command_exists("busctl") {
+        if let Some(debug_info) = run_stdout(
+            "busctl",
+            &[
+                "--user",
+                "call",
+                "org.fcitx.Fcitx5",
+                "/controller",
+                "org.fcitx.Fcitx.Controller1",
+                "DebugInfo",
+            ],
+        ) {
+            if debug_info.contains("InputContext") {
+                return parse_fcitx5_has_focused_ic(&debug_info);
+            }
+        }
+    }
+    true
+}
+
+/// Query the current logical cursor `(x, y)` on Hyprland.
+pub fn current_cursor_position() -> Option<(f64, f64)> {
+    if !is_hyprland_session() {
+        return None;
+    }
+    run_stdout("hyprctl", &["cursorpos"]).and_then(|s| parse_hyprland_cursorpos(&s))
+}
+
+fn spawn_hyprland_event_socket_watcher(
+    on_signal: Arc<dyn Fn(LinuxWatcherSignal) + Send + Sync + 'static>,
+) {
+    let Ok(sig) = std::env::var("HYPRLAND_INSTANCE_SIGNATURE") else {
+        return;
+    };
+    let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR") else {
+        return;
+    };
+    if sig.trim().is_empty() || runtime_dir.trim().is_empty() {
+        return;
+    }
+    let sock_path = PathBuf::from(runtime_dir)
+        .join("hypr")
+        .join(sig)
+        .join(".socket2.sock");
+    if !sock_path.exists() {
+        return;
+    }
+
+    let _ = thread::Builder::new()
+        .name("itzam-hyprland-events".into())
+        .spawn(move || {
+            let Ok(stream) = UnixStream::connect(&sock_path) else {
+                return;
+            };
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            while let Ok(n) = reader.read_line(&mut line) {
+                if n == 0 {
+                    break;
+                }
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("activewindow>>") {
+                    let class = rest.split(',').next().unwrap_or("").trim();
+                    if !class.eq_ignore_ascii_case("itzam")
+                        && !class.eq_ignore_ascii_case("org.itzam.app")
+                    {
+                        on_signal(LinuxWatcherSignal::WindowChanged);
+                    }
+                } else if trimmed.starts_with("workspace>>")
+                    || trimmed.starts_with("workspacev2>>")
+                {
+                    on_signal(LinuxWatcherSignal::WorkspaceChanged);
+                }
+                line.clear();
+            }
+        });
+}
+
+/// Spawn a 0%-idle-CPU Wayland primary selection watcher (`wl-paste --primary --watch`)
+/// plus Hyprland's `.socket2.sock` focus/workspace dismiss watcher.
+pub fn start_selection_watcher(
+    on_signal: Box<dyn Fn(LinuxWatcherSignal) + Send + Sync + 'static>,
+) -> Result<(), String> {
+    if detect_display_server() != DisplayServer::Wayland {
+        return Ok(());
+    }
+    let on_signal: Arc<dyn Fn(LinuxWatcherSignal) + Send + Sync + 'static> = Arc::from(on_signal);
+
+    if is_hyprland_session() {
+        spawn_hyprland_event_socket_watcher(on_signal.clone());
+    }
+
+    if !command_exists("wl-paste") {
+        return Err("wl-paste not found; install wl-clipboard for auto-show on highlight".into());
+    }
+
+    let mut child = Command::new("wl-paste")
+        .args(["--primary", "--watch", "echo", "changed"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Failed to spawn wl-paste primary watcher: {e}"))?;
+
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "Failed to capture wl-paste watcher stdout".to_string())?;
+
+    let seq = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let last_emitted: Arc<Mutex<(String, Instant)>> = Arc::new(Mutex::new((
+        String::new(),
+        Instant::now() - Duration::from_secs(10),
+    )));
+
+    thread::Builder::new()
+        .name("itzam-wayland-selection-watcher".into())
+        .spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::new();
+            // Keep child handle alive for the lifetime of this thread
+            let mut _watcher_child = child;
+            while let Ok(n) = reader.read_line(&mut line) {
+                if n == 0 {
+                    break;
+                }
+                line.clear();
+
+                let my_seq = seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let seq_ref = seq.clone();
+                let signal_ref = on_signal.clone();
+                let last_ref = last_emitted.clone();
+
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(280));
+                    if seq_ref.load(std::sync::atomic::Ordering::SeqCst) != my_seq {
+                        return;
+                    }
+
+                    let hyprland = is_hyprland_session();
+                    let meta = if hyprland {
+                        detect_active_window_hyprland()
+                    } else {
+                        ActiveWindowMeta::default()
+                    };
+
+                    // Never trigger on text highlighted inside Itzam's own Settings or Overlay
+                    if meta
+                        .app_id
+                        .as_deref()
+                        .is_some_and(|id| id == "itzam" || id == "org.itzam.app")
+                    {
+                        return;
+                    }
+
+                    let primary = read_primary_selection(DisplayServer::Wayland)
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| s.chars().count() >= 2);
+
+                    let Some(text) = primary else {
+                        signal_ref(LinuxWatcherSignal::ClearPill);
+                        return;
+                    };
+
+                    // Deduplicate repeated primary-selection notifications for identical text
+                    if let Ok(mut guard) = last_ref.lock() {
+                        if guard.0 == text && guard.1.elapsed() < Duration::from_millis(1200) {
+                            return;
+                        }
+                        *guard = (text.clone(), Instant::now());
+                    }
+
+                    let is_editable = detect_linux_input_editable(meta.is_terminal);
+                    signal_ref(LinuxWatcherSignal::Selection(SelectionContext {
+                        text,
+                        is_editable,
+                        bounds: meta.bounds,
+                        app_id: meta.app_id,
+                        app_name: meta.app_name,
+                        window_title: meta.window_title,
+                    }));
+                });
+            }
+            let _ = _watcher_child.kill();
+        })
+        .map_err(|e| format!("Failed to spawn Wayland selection watcher thread: {e}"))?;
+
+    log::info!("Wayland primary-selection highlight watcher started (`wl-paste --primary --watch`)");
+    Ok(())
+}
+
+/// Focus the Itzam Overlay window explicitly on Hyprland (needed because `no_initial_focus = true`
+/// keeps the passive pill non-stealing until the user opens the Action Menu / Diff Card).
+pub fn hyprland_focus_overlay() {
+    if !is_hyprland_session() {
+        return;
+    }
+    hyprland_dispatch_lua_or_legacy(
+        "hl.dsp.focus({ window = \"title:^(Itzam Overlay)$\" })",
+        "focuswindow",
+        "title:^(Itzam Overlay)$",
+    );
 }
 
 pub(crate) fn is_linux_terminal_class(class: Option<&str>) -> bool {
@@ -265,6 +783,65 @@ pub(crate) fn parse_hyprland_monitors(json_str: &str) -> Vec<HyprlandMonitor> {
         .collect()
 }
 
+/// Resolve the best Hyprland anchor point `(x, y)` for the overlay:
+/// - If the mouse cursor is inside `active_window_bounds` (normal mouse-drag selection),
+///   anchor right next to the cursor for instant click reach.
+/// - If the cursor is outside `active_window_bounds` (e.g. keyboard `Super + A` while the
+///   mouse was parked on another tiled window), anchor cleanly inside the active window.
+pub(crate) fn resolve_hyprland_anchor_point(
+    cursor: (f64, f64),
+    active_window_bounds: Option<&SelectionBounds>,
+    overlay_size: (f64, f64),
+) -> (f64, f64) {
+    if let Some(b) = active_window_bounds {
+        let cursor_inside = cursor.0 >= b.x
+            && cursor.0 <= b.x + b.width
+            && cursor.1 >= b.y
+            && cursor.1 <= b.y + b.height;
+        if !cursor_inside {
+            let ax = (b.x + b.width * 0.5 - overlay_size.0 * 0.5).max(b.x + 12.0);
+            let ay = (b.y + b.height * 0.62).min(b.y + b.height - overlay_size.1 - 12.0);
+            return (ax, ay);
+        }
+    }
+    cursor
+}
+
+/// Clamp an existing overlay top-left `(x, y)` inside its monitor's work area without
+/// flipping or relocating it when expanding in place (pill -> menu -> submenu -> diff).
+pub(crate) fn clamp_hyprland_top_left(
+    origin: (f64, f64),
+    monitors: &[HyprlandMonitor],
+    overlay_size: (f64, f64),
+) -> (i32, i32) {
+    let margin = 10.0;
+    let (ow, oh) = overlay_size;
+    let monitor = monitors
+        .iter()
+        .find(|m| {
+            origin.0 >= m.x
+                && origin.0 <= m.x + m.width
+                && origin.1 >= m.y
+                && origin.1 <= m.y + m.height
+        })
+        .or_else(|| monitors.iter().find(|m| m.focused))
+        .or_else(|| monitors.first());
+
+    let Some(m) = monitor else {
+        return (origin.0.round() as i32, origin.1.round() as i32);
+    };
+
+    let min_x = m.x + m.reserved_left + margin;
+    let max_x = (m.x + m.width - m.reserved_right - ow - margin).max(min_x);
+    let min_y = m.y + m.reserved_top + margin;
+    let max_y = (m.y + m.height - m.reserved_bottom - oh - margin).max(min_y);
+
+    (
+        origin.0.clamp(min_x, max_x).round() as i32,
+        origin.1.clamp(min_y, max_y).round() as i32,
+    )
+}
+
 /// Compute clamped top-left overlay `(x, y)` near cursor inside the active Hyprland monitor's
 /// work area (respecting Waybar / reserved edges and flipping above when near bottom).
 pub(crate) fn compute_hyprland_overlay_position(
@@ -337,15 +914,54 @@ fn detect_active_window_hyprland() -> ActiveWindowMeta {
     }
 }
 
-/// Send `CTRL, <key>` (or `CTRL_SHIFT, <key>` for terminals) directly to a Hyprland window
-/// via `hyprctl dispatch sendshortcut` — zero external `wtype` / `ydotool` required on Omarchy!
+/// Send `CTRL+<key>` (or `CTRL+SHIFT+<key>` for terminals) on Hyprland.
+/// Supports Omarchy's `o.universal_paste` + Hyprland 0.57+ Lua `hl.dsp.send_key_state` (down/up
+/// split avoiding stuck keys) with a legacy `sendshortcut` fallback.
 fn hyprland_send_shortcut(key: &str, address: Option<&str>, is_terminal: bool) -> bool {
-    let mods = if is_terminal { "CTRL_SHIFT" } else { "CTRL" };
+    if key.eq_ignore_ascii_case("v")
+        && Command::new("hyprctl")
+            .args(["dispatch", "o.universal_paste"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    {
+        return true;
+    }
+
+    let lua_mods = if is_terminal { "CTRL SHIFT" } else { "CTRL" };
+    let key_upper = key.to_ascii_uppercase();
+    let down_expr = format!(
+        "hl.dsp.send_key_state({{ mods = \"{lua_mods}\", key = \"{key_upper}\", state = \"down\" }})"
+    );
+    let up_expr = format!(
+        "hl.dsp.send_key_state({{ mods = \"{lua_mods}\", key = \"{key_upper}\", state = \"up\" }})"
+    );
+    if Command::new("hyprctl")
+        .args(["dispatch", &down_expr])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        thread::sleep(Duration::from_millis(45));
+        let _ = Command::new("hyprctl")
+            .args(["dispatch", &up_expr])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        return true;
+    }
+
+    let legacy_mods = if is_terminal { "CTRL_SHIFT" } else { "CTRL" };
     let target = match address {
         Some(addr) if !addr.is_empty() => format!("address:{addr}"),
         _ => String::new(),
     };
-    let arg = format!("{mods}, {key}, {target}");
+    let arg = format!("{legacy_mods}, {key}, {target}");
     Command::new("hyprctl")
         .args(["dispatch", "sendshortcut", &arg])
         .stdin(Stdio::null())
@@ -356,13 +972,9 @@ fn hyprland_send_shortcut(key: &str, address: Option<&str>, is_terminal: bool) -
 }
 
 fn hyprland_focus_window(address: &str) {
-    let target = format!("address:{address}");
-    let _ = Command::new("hyprctl")
-        .args(["dispatch", "focuswindow", &target])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    let lua_expr = format!("hl.dsp.focus({{ window = \"address:{address}\" }})");
+    let legacy_target = format!("address:{address}");
+    hyprland_dispatch_lua_or_legacy(&lua_expr, "focuswindow", &legacy_target);
 }
 
 /// Non-destructive `CTRL+C` / `CTRL_SHIFT+C` capture on Hyprland when `wl-paste --primary`
@@ -852,31 +1464,90 @@ pub fn position_overlay_near_selection(
     let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
     let overlay_size = match window.outer_size() {
         Ok(sz) if sz.width > 0 && sz.height > 0 => (sz.width as f64 / scale, sz.height as f64 / scale),
-        _ => (244.0, 270.0),
+        _ => (274.0, 290.0),
     };
-    position_overlay_with_size(window, bounds, overlay_size)
+    position_overlay_with_size(window, bounds, None, overlay_size)
 }
 
 pub fn position_overlay_with_size(
     window: &tauri::WebviewWindow,
     bounds: Option<&SelectionBounds>,
+    anchor_cursor: Option<(f64, f64)>,
     overlay_size: (f64, f64),
 ) -> Result<(), String> {
     if is_hyprland_session() {
-        if let Some(cursor) = run_stdout("hyprctl", &["cursorpos"]).and_then(|s| parse_hyprland_cursorpos(&s)) {
-            let monitors = run_stdout("hyprctl", &["monitors", "-j"])
-                .map(|s| parse_hyprland_monitors(&s))
-                .unwrap_or_default();
-            let (tx, ty) = compute_hyprland_overlay_position(cursor, &monitors, overlay_size);
-            let move_arg = format!("exact {tx} {ty},title:^(Itzam Overlay)$");
-            let _ = Command::new("hyprctl")
-                .args(["dispatch", "movewindowpixel", &move_arg])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-            return Ok(());
+        let w = overlay_size.0.round().max(32.0) as i32;
+        let h = overlay_size.1.round().max(32.0) as i32;
+
+        // Compute target top-left:
+        // - If the overlay is already open in this session (`LAST_HYPRLAND_OVERLAY_POS` is set),
+        //   keep its top-left corner stationary and only clamp inward if the expanded card would
+        //   overflow the monitor work area — zero jarring jumps when opening submenus or diff!
+        // - Otherwise (fresh open), anchor near the opening cursor (or inside active window on Super+A).
+        let monitors = run_stdout("hyprctl", &["monitors", "-j"])
+            .map(|s| parse_hyprland_monitors(&s))
+            .unwrap_or_default();
+
+        let existing_pos = LAST_HYPRLAND_OVERLAY_POS.lock().ok().and_then(|g| *g);
+        let target_pos = if let Some((cur_x, cur_y)) = existing_pos {
+            let clamped = clamp_hyprland_top_left((cur_x as f64, cur_y as f64), &monitors, overlay_size);
+            Some(clamped)
+        } else {
+            anchor_cursor.or_else(current_cursor_position).map(|cursor| {
+                let anchor_pt = resolve_hyprland_anchor_point(cursor, bounds, overlay_size);
+                compute_hyprland_overlay_position(anchor_pt, &monitors, overlay_size)
+            })
+        };
+
+        if let Some((tx, ty)) = target_pos {
+            let needs_move = existing_pos.is_none_or(|(px, py)| px != tx || py != ty);
+            if let Ok(mut guard) = LAST_HYPRLAND_OVERLAY_POS.lock() {
+                *guard = Some((tx, ty));
+            }
+            if needs_move {
+                // Atomic single-IPC batch on Hyprland 0.57+ Lua (zero tear between resize & move)
+                let lua_batch = format!(
+                    "dispatch hl.dsp.window.resize({{ x = {w}, y = {h}, relative = false, window = \"title:^(Itzam Overlay)$\" }}) ; dispatch hl.dsp.window.move({{ x = {tx}, y = {ty}, relative = false, window = \"title:^(Itzam Overlay)$\" }})"
+                );
+                let ok = Command::new("hyprctl")
+                    .args(["--batch", &lua_batch])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success());
+                if !ok {
+                    let legacy_resize = format!("exact {w} {h},title:^(Itzam Overlay)$");
+                    let legacy_move = format!("exact {tx} {ty},title:^(Itzam Overlay)$");
+                    let _ = Command::new("hyprctl")
+                        .args(["dispatch", "resizewindowpixel", &legacy_resize])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                    let _ = Command::new("hyprctl")
+                        .args(["dispatch", "movewindowpixel", &legacy_move])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+            } else {
+                // Top-left is already valid and inside monitor bounds — resize in place only!
+                let lua_resize = format!(
+                    "hl.dsp.window.resize({{ x = {w}, y = {h}, relative = false, window = \"title:^(Itzam Overlay)$\" }})"
+                );
+                let legacy_resize = format!("exact {w} {h},title:^(Itzam Overlay)$");
+                hyprland_dispatch_lua_or_legacy(&lua_resize, "resizewindowpixel", &legacy_resize);
+            }
+        } else {
+            let lua_resize = format!(
+                "hl.dsp.window.resize({{ x = {w}, y = {h}, relative = false, window = \"title:^(Itzam Overlay)$\" }})"
+            );
+            let legacy_resize = format!("exact {w} {h},title:^(Itzam Overlay)$");
+            hyprland_dispatch_lua_or_legacy(&lua_resize, "resizewindowpixel", &legacy_resize);
         }
+        return Ok(());
     }
 
     if detect_display_server() == DisplayServer::X11 {
@@ -904,7 +1575,7 @@ impl PlatformBridge for LinuxBridge {
                 let has_wl_clip = command_exists("wl-copy") && command_exists("wl-paste");
                 if is_hyprland_session() {
                     let instructions = if has_wl_clip {
-                        "Omarchy / Hyprland detected (`hyprctl` + `wl-clipboard` ready): bind `itzam --trigger` to `Super+Shift+G` in Hyprland for native cursor positioning, Context Profiles, and silent paste."
+                        "Omarchy / Hyprland detected (`hyprctl` + `wl-clipboard` ready): auto-show on highlight is active, and `Super+Shift+R` triggers Itzam anywhere via Hyprland."
                     } else {
                         "Omarchy / Hyprland detected: install `wl-clipboard` (`pacman -S wl-clipboard`) to enable selection capture and silent paste."
                     };
@@ -999,8 +1670,9 @@ impl PlatformBridge for LinuxBridge {
             return Ok(None);
         };
 
-        // Safe terminal default: Copy primary + explicit Paste button in overlay.
-        let is_editable = !meta.is_terminal;
+        // Editable detection: terminals are non-editable, and on Fcitx5/Wayland (Omarchy)
+        // we check live `text-input-v3` focus so static webpage selections stay read-only.
+        let is_editable = detect_linux_input_editable(meta.is_terminal);
 
         Ok(Some(SelectionContext {
             text,
@@ -1182,5 +1854,69 @@ WM_NAME(STRING) = "Fallback Title"
         let (x, y) = compute_hyprland_overlay_position((2500.0, 1400.0), &monitors, (244.0, 270.0));
         assert!(x >= 10 && x + 244 <= 2550);
         assert!(y >= 42 && y + 270 <= 1430);
+    }
+
+    #[test]
+    fn parses_omarchy_colors_toml_foreground() {
+        let dark = r##"
+mode = "dark"
+background = "#0B0C16"
+foreground = "#ddf7ff"
+dark_foreground = "#6a6e95"
+bright_foreground = "#ffffff"
+"##;
+        assert_eq!(parse_omarchy_foreground(dark), Some((0xdd, 0xf7, 0xff)));
+
+        let light = r##"
+mode = "light"
+foreground = '#1c1e26'
+"##;
+        assert_eq!(parse_omarchy_foreground(light), Some((0x1c, 0x1e, 0x26)));
+        assert_eq!(parse_omarchy_foreground("dark_foreground = \"#112233\""), None);
+    }
+
+    #[test]
+    fn parses_fcitx5_debug_info_focus_state() {
+        let webpage_readonly = r#"s "Group [wayland:] has 2 InputContext(s)\n  IC [16c6] program:google-chrome frontend:wayland_v2 cap:1072 focus:0\n  IC [67e3] program:Telegram frontend:dbus cap:e001800072 focus:0\n""#;
+        assert!(!parse_fcitx5_has_focused_ic(webpage_readonly));
+
+        let editable_input = r#"s "Group [wayland:] has 2 InputContext(s)\n  IC [16c6] program:google-chrome frontend:wayland_v2 cap:1072 focus:1\n  IC [67e3] program:Telegram frontend:dbus cap:e001800072 focus:0\n""#;
+        assert!(parse_fcitx5_has_focused_ic(editable_input));
+    }
+
+    #[test]
+    fn formats_shortcuts_for_hyprland_lua_and_conf() {
+        assert_eq!(
+            format_shortcut_for_hyprland_lua("Super+Shift+R"),
+            "SUPER + SHIFT + R"
+        );
+        assert_eq!(
+            format_shortcut_for_hyprland_lua("CommandOrControl+Shift+G"),
+            "CTRL + SHIFT + G"
+        );
+        assert_eq!(
+            format_shortcut_for_hyprland_conf("Super+Shift+R"),
+            ("SUPER SHIFT".to_string(), "R".to_string())
+        );
+        assert_eq!(format_shortcut_display("Super+Shift+R"), "Super + Shift + R");
+    }
+
+    #[test]
+    fn anchors_inside_active_window_when_cursor_is_outside() {
+        let win = SelectionBounds {
+            x: 1500.0,
+            y: 40.0,
+            width: 1400.0,
+            height: 1200.0,
+        };
+        // Mouse inside window -> keep cursor position
+        assert_eq!(
+            resolve_hyprland_anchor_point((1800.0, 500.0), Some(&win), (64.0, 64.0)),
+            (1800.0, 500.0)
+        );
+        // Mouse parked on left monitor/split while Super+A runs in right window -> anchor inside win
+        let (ax, ay) = resolve_hyprland_anchor_point((200.0, 300.0), Some(&win), (64.0, 64.0));
+        assert!(ax >= win.x && ax <= win.x + win.width);
+        assert!(ay >= win.y && ay <= win.y + win.height);
     }
 }
