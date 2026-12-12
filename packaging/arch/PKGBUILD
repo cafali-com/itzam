@@ -1,0 +1,52 @@
+# Maintainer: Itzam Contributors
+pkgname=itzam
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Open-source, local-first cross-platform writing assistant (Tauri + llama-server)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/cafali-com/itzam"
+license=('GPL-3.0-or-later')
+depends=(
+  'webkit2gtk-4.1'
+  'gtk3'
+  'libayatana-appindicator'
+  'librsvg'
+  'openssl'
+)
+optdepends=(
+  'wl-clipboard: Wayland selection capture and silent paste'
+  'wtype: Wayland auto-paste on wlroots compositors (Sway/Hyprland)'
+  'xclip: X11 selection capture (Cinnamon/XFCE/MATE/i3)'
+  'xdotool: X11 active window profiling, cursor positioning, and silent paste'
+  'hyprland: Native Hyprland/Omarchy overlay rules and instant trigger bindings'
+)
+makedepends=(
+  'rust'
+  'cargo'
+  'bun'
+)
+source=("$pkgname-$pkgver.tar.gz::https://github.com/cafali-com/itzam/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  bun install --frozen-lockfile
+  bun run build
+  cargo build --release --manifest-path src-tauri/Cargo.toml
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 "src-tauri/target/release/itzam" "$pkgdir/usr/bin/itzam"
+  install -Dm644 "src-tauri/icons/icon.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/org.itzam.app.png"
+  install -Dm644 "packaging/linux/org.itzam.app.desktop" "$pkgdir/usr/share/applications/org.itzam.app.desktop"
+  install -Dm644 "packaging/hyprland/itzam.lua" "$pkgdir/usr/share/itzam/hyprland/itzam.lua"
+  install -Dm644 "packaging/hyprland/itzam.conf" "$pkgdir/usr/share/itzam/hyprland/itzam.conf"
+
+  # Optional Omarchy Quickshell bar panel assets
+  install -dm755 "$pkgdir/usr/share/itzam/omarchy/itzam-panel/i18n"
+  install -Dm644 packaging/omarchy/itzam-panel/*.json packaging/omarchy/itzam-panel/*.qml packaging/omarchy/itzam-panel/*.svg \
+    "$pkgdir/usr/share/itzam/omarchy/itzam-panel/"
+  install -Dm644 packaging/omarchy/itzam-panel/i18n/*.json \
+    "$pkgdir/usr/share/itzam/omarchy/itzam-panel/i18n/"
+}

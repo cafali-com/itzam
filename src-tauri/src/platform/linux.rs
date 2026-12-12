@@ -438,7 +438,9 @@ pub(crate) fn parse_fcitx5_has_focused_ic(debug_info: &str) -> bool {
 /// - When Fcitx5 is running (standard on Omarchy via `omarchy-fcitx5.service`), queries its
 ///   live `text-input-v3` focus state (`focus:1` vs `focus:0`) in <3 ms so selecting static
 ///   text on web pages never auto-pops the HUD.
-/// - Outside Fcitx5, falls back to `!is_terminal`.
+/// - On GNOME, KDE, Linux Mint (Cinnamon), XFCE, and other desktops without Fcitx5, reads the
+///   cached live state from our 0%-idle-CPU AT-SPI2 D-Bus focus watcher.
+/// - Otherwise falls back to `!is_terminal`.
 fn detect_linux_input_editable(is_terminal: bool) -> bool {
     if is_terminal {
         return false;
@@ -460,7 +462,166 @@ fn detect_linux_input_editable(is_terminal: bool) -> bool {
             }
         }
     }
+    if let Some(atspi_editable) = crate::platform::linux_portal::last_atspi_editable_state() {
+        return atspi_editable;
+    }
     true
+}
+
+/// Identified Linux desktop environment / compositor for tailored UX and portal selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinuxDesktop {
+    Hyprland,
+    Gnome,
+    Kde,
+    Cinnamon,
+    Xfce,
+    Sway,
+    Other,
+}
+
+pub fn detect_desktop_environment() -> LinuxDesktop {
+    detect_desktop_environment_from_env(
+        std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok().as_deref(),
+        std::env::var("SWAYSOCK").ok().as_deref(),
+        std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
+        std::env::var("DESKTOP_SESSION").ok().as_deref(),
+    )
+}
+
+pub(crate) fn detect_desktop_environment_from_env(
+    hypr_sig: Option<&str>,
+    sway_sock: Option<&str>,
+    xdg_current_desktop: Option<&str>,
+    desktop_session: Option<&str>,
+) -> LinuxDesktop {
+    if hypr_sig.is_some_and(|v| !v.trim().is_empty()) {
+        return LinuxDesktop::Hyprland;
+    }
+    if sway_sock.is_some_and(|v| !v.trim().is_empty()) {
+        return LinuxDesktop::Sway;
+    }
+    let combined = format!(
+        "{}:{}",
+        xdg_current_desktop.unwrap_or(""),
+        desktop_session.unwrap_or("")
+    )
+    .to_ascii_lowercase();
+    if combined.contains("hyprland") {
+        LinuxDesktop::Hyprland
+    } else if combined.contains("sway") {
+        LinuxDesktop::Sway
+    } else if combined.contains("cinnamon") {
+        LinuxDesktop::Cinnamon
+    } else if combined.contains("kde") || combined.contains("plasma") {
+        LinuxDesktop::Kde
+    } else if combined.contains("gnome") || combined.contains("ubuntu") {
+        LinuxDesktop::Gnome
+    } else if combined.contains("xfce") {
+        LinuxDesktop::Xfce
+    } else {
+        LinuxDesktop::Other
+    }
+}
+
+/// Parse Sway's `swaymsg -t get_tree` JSON recursively to extract the focused window metadata.
+pub(crate) fn parse_sway_focused_window(json_str: &str) -> Option<(Option<String>, Option<String>, Option<String>, Option<SelectionBounds>)> {
+    fn find_focused(node: &serde_json::Value) -> Option<&serde_json::Value> {
+        if node["focused"].as_bool() == Some(true)
+            && (node["app_id"].is_string() || node["window_properties"].is_object())
+        {
+            return Some(node);
+        }
+        for key in ["nodes", "floating_nodes"] {
+            if let Some(arr) = node[key].as_array() {
+                for child in arr {
+                    if let Some(found) = find_focused(child) {
+                        return Some(found);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    let root: serde_json::Value = serde_json::from_str(json_str).ok()?;
+    let node = find_focused(&root)?;
+    let class = node["app_id"]
+        .as_str()
+        .or_else(|| node["window_properties"]["class"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    let title = node["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    let rect = &node["rect"];
+    let bounds = match (
+        rect["x"].as_f64(),
+        rect["y"].as_f64(),
+        rect["width"].as_f64(),
+        rect["height"].as_f64(),
+    ) {
+        (Some(x), Some(y), Some(w), Some(h)) if w > 0.0 && h > 0.0 => Some(SelectionBounds {
+            x,
+            y,
+            width: w,
+            height: h,
+        }),
+        _ => None,
+    };
+    let app_id = class.as_deref().map(|c| c.to_ascii_lowercase());
+    Some((app_id, class, title, bounds))
+}
+
+fn detect_active_window_wayland() -> ActiveWindowMeta {
+    if is_hyprland_session() {
+        return detect_active_window_hyprland();
+    }
+    match detect_desktop_environment() {
+        LinuxDesktop::Sway if command_exists("swaymsg") => {
+            if let Some(tree) = run_stdout("swaymsg", &["-t", "get_tree"]) {
+                if let Some((app_id, app_name, window_title, bounds)) =
+                    parse_sway_focused_window(&tree)
+                {
+                    let is_terminal = is_linux_terminal_class(app_id.as_deref());
+                    return ActiveWindowMeta {
+                        app_id,
+                        app_name,
+                        window_title,
+                        bounds,
+                        is_terminal,
+                    };
+                }
+            }
+        }
+        LinuxDesktop::Kde if command_exists("kdotool") => {
+            if let Some(wid) = run_stdout("kdotool", &["getactivewindow"]) {
+                let wid = wid.trim();
+                if !wid.is_empty() {
+                    let class_raw = run_stdout("kdotool", &["getwindowclassname", wid])
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    let window_title = run_stdout("kdotool", &["getwindowname", wid])
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    let app_id = class_raw.as_deref().map(|c| c.to_ascii_lowercase());
+                    let is_terminal = is_linux_terminal_class(app_id.as_deref());
+                    return ActiveWindowMeta {
+                        app_id,
+                        app_name: class_raw,
+                        window_title,
+                        bounds: None,
+                        is_terminal,
+                    };
+                }
+            }
+        }
+        _ => {}
+    }
+    ActiveWindowMeta::default()
 }
 
 /// Query the current logical cursor `(x, y)` on Hyprland.
@@ -521,15 +682,22 @@ fn spawn_hyprland_event_socket_watcher(
         });
 }
 
-/// Spawn a 0%-idle-CPU Wayland primary selection watcher (`wl-paste --primary --watch`)
-/// plus Hyprland's `.socket2.sock` focus/workspace dismiss watcher.
+/// Spawn the Linux primary-selection & focus/dismiss watchers:
+/// - Always starts the 0%-idle-CPU AT-SPI2 focus watcher for universal editable-field detection
+///   (GNOME, KDE, Cinnamon/Mint, XFCE, Chrome, Firefox, Electron).
+/// - On **Wayland**: spawns `wl-paste --primary --watch` (0% idle CPU) plus Hyprland's
+///   `.socket2.sock` focus/workspace dismiss watcher when running on Hyprland.
+/// - On **X11** (Linux Mint Cinnamon, XFCE, MATE, i3): spawns a lightweight PRIMARY selection
+///   & active-window watcher using `xclip`/`xsel` + `xdotool`/`xprop`.
 pub fn start_selection_watcher(
     on_signal: Box<dyn Fn(LinuxWatcherSignal) + Send + Sync + 'static>,
 ) -> Result<(), String> {
-    if detect_display_server() != DisplayServer::Wayland {
-        return Ok(());
-    }
+    crate::platform::linux_portal::start_atspi_focus_watcher();
     let on_signal: Arc<dyn Fn(LinuxWatcherSignal) + Send + Sync + 'static> = Arc::from(on_signal);
+
+    if detect_display_server() == DisplayServer::X11 {
+        return spawn_x11_selection_watcher(on_signal);
+    }
 
     if is_hyprland_session() {
         spawn_hyprland_event_socket_watcher(on_signal.clone());
@@ -582,12 +750,7 @@ pub fn start_selection_watcher(
                         return;
                     }
 
-                    let hyprland = is_hyprland_session();
-                    let meta = if hyprland {
-                        detect_active_window_hyprland()
-                    } else {
-                        ActiveWindowMeta::default()
-                    };
+                    let meta = detect_active_window_wayland();
 
                     // Never trigger on text highlighted inside Itzam's own Settings or Overlay
                     if meta
@@ -634,6 +797,126 @@ pub fn start_selection_watcher(
     Ok(())
 }
 
+/// Lightweight X11 PRIMARY selection & active-window watcher for Linux Mint (Cinnamon),
+/// XFCE, MATE, i3, and other X11 sessions.
+fn spawn_x11_selection_watcher(
+    on_signal: Arc<dyn Fn(LinuxWatcherSignal) + Send + Sync + 'static>,
+) -> Result<(), String> {
+    if !command_exists("xclip") && !command_exists("xsel") {
+        return Err("xclip/xsel not found; install xclip for X11 auto-show on highlight".into());
+    }
+
+    thread::Builder::new()
+        .name("itzam-x11-selection-watcher".into())
+        .spawn(move || {
+            let mut last_primary = read_primary_x11()
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
+            let mut pending_text: Option<(String, Instant)> = None;
+            let mut last_active_win = current_x11_active_window_id();
+
+            loop {
+                thread::sleep(Duration::from_millis(220));
+
+                // Track active window switches to dismiss focused overlay cards cleanly
+                let cur_win = current_x11_active_window_id();
+                if cur_win != last_active_win {
+                    last_active_win = cur_win;
+                    let meta = detect_active_window_x11();
+                    let is_itzam = meta
+                        .app_id
+                        .as_deref()
+                        .is_some_and(|id| id == "itzam" || id == "org.itzam.app");
+                    if !is_itzam {
+                        on_signal(LinuxWatcherSignal::WindowChanged);
+                    }
+                }
+
+                let current = read_primary_x11()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| s.chars().count() >= 2);
+
+                match current {
+                    None => {
+                        if !last_primary.is_empty() {
+                            last_primary.clear();
+                            pending_text = None;
+                            on_signal(LinuxWatcherSignal::ClearPill);
+                        }
+                    }
+                    Some(text) if text != last_primary => match &pending_text {
+                        Some((pend, since)) if pend == &text => {
+                            if since.elapsed() >= Duration::from_millis(260) {
+                                last_primary = text.clone();
+                                pending_text = None;
+                                let meta = detect_active_window_x11();
+                                if meta
+                                    .app_id
+                                    .as_deref()
+                                    .is_some_and(|id| id == "itzam" || id == "org.itzam.app")
+                                {
+                                    continue;
+                                }
+                                let is_editable = detect_linux_input_editable(meta.is_terminal);
+                                on_signal(LinuxWatcherSignal::Selection(SelectionContext {
+                                    text,
+                                    is_editable,
+                                    bounds: meta.bounds,
+                                    app_id: meta.app_id,
+                                    app_name: meta.app_name,
+                                    window_title: meta.window_title,
+                                }));
+                            }
+                        }
+                        _ => {
+                            pending_text = Some((text, Instant::now()));
+                        }
+                    },
+                    _ => {
+                        pending_text = None;
+                    }
+                }
+            }
+        })
+        .map_err(|e| format!("Failed to spawn X11 selection watcher thread: {e}"))?;
+
+    log::info!("X11 primary-selection highlight watcher started");
+    Ok(())
+}
+
+fn current_x11_active_window_id() -> Option<String> {
+    if command_exists("xdotool") {
+        if let Some(id) = run_stdout("xdotool", &["getactivewindow"]) {
+            let trimmed = id.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    if command_exists("xprop") {
+        if let Some(root) = run_stdout("xprop", &["-root", "_NET_ACTIVE_WINDOW"]) {
+            return parse_xprop_active_window_id(&root);
+        }
+    }
+    None
+}
+
+/// Parse `xdotool getmouselocation --shell` output (`X=640\nY=420\n...`).
+pub(crate) fn parse_xdotool_mouse_location(output: &str) -> Option<(f64, f64)> {
+    let mut x = None;
+    let mut y = None;
+    for line in output.lines() {
+        if let Some((k, v)) = line.trim().split_once('=') {
+            match k {
+                "X" => x = v.parse::<f64>().ok(),
+                "Y" => y = v.parse::<f64>().ok(),
+                _ => {}
+            }
+        }
+    }
+    Some((x?, y?))
+}
+
 /// Focus the Itzam Overlay window explicitly on Hyprland (needed because `no_initial_focus = true`
 /// keeps the passive pill non-stealing until the user opens the Action Menu / Diff Card).
 pub fn hyprland_focus_overlay() {
@@ -661,8 +944,13 @@ pub(crate) fn is_linux_terminal_class(class: Option<&str>) -> bool {
         "rio",
         "konsole",
         "gnome-terminal",
+        "xfce4-terminal",
+        "mate-terminal",
+        "qterminal",
+        "lxterminal",
         "tilix",
         "terminator",
+        "sakura",
         "xterm",
         "urxvt",
     ]
@@ -1243,29 +1531,41 @@ fn clear_clipboard(ds: DisplayServer) {
     }
 }
 
-/// Synthesize `Ctrl+V` using `xdotool` (X11) or `wtype` (Wayland).
-/// Returns `Ok(true)` if paste was synthesized, `Ok(false)` if no paste tool is available.
-fn synthesize_ctrl_v(ds: DisplayServer) -> Result<bool, String> {
+/// Synthesize `Ctrl+V` (or `Ctrl+Shift+V` for terminals) across Linux desktops:
+/// - **Wayland**: tries `wtype` (wlroots/Sway) -> `ydotool` (if daemon running) -> XDG
+///   `RemoteDesktop` portal (GNOME & KDE Plasma 6 Wayland, cached persistent restore token).
+/// - **X11**: uses `xdotool key --clearmodifiers`.
+/// Returns `Ok(true)` if paste was synthesized, `Ok(false)` if no paste backend is available.
+fn synthesize_ctrl_v(ds: DisplayServer, is_terminal: bool) -> Result<bool, String> {
     match ds {
         DisplayServer::Wayland => {
-            if !command_exists("wtype") {
-                return Ok(false);
+            if command_exists("wtype") {
+                let args: &[&str] = if is_terminal {
+                    &["-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"]
+                } else {
+                    &["-M", "ctrl", "-k", "v", "-m", "ctrl"]
+                };
+                if Command::new("wtype")
+                    .args(args)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success())
+                {
+                    return Ok(true);
+                }
             }
-            let status = Command::new("wtype")
-                .args(["-M", "ctrl", "-k", "v", "-m", "ctrl"])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .map_err(|e| format!("wtype failed: {e}"))?;
-            Ok(status.success())
+            // Fallback for GNOME / KDE Plasma 6 Wayland via XDG RemoteDesktop portal
+            crate::platform::linux_portal::try_portal_ctrl_v(is_terminal)
         }
         DisplayServer::X11 => {
             if !command_exists("xdotool") {
                 return Ok(false);
             }
+            let chord = if is_terminal { "ctrl+shift+v" } else { "ctrl+v" };
             let status = Command::new("xdotool")
-                .args(["key", "--clearmodifiers", "ctrl+v"])
+                .args(["key", "--clearmodifiers", chord])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -1307,12 +1607,13 @@ fn detect_active_window_x11() -> ActiveWindowMeta {
                     .and_then(|s| parse_xdotool_geometry(&s));
 
                 if app_id.is_some() || window_title.is_some() {
+                    let is_terminal = is_linux_terminal_class(app_id.as_deref());
                     return ActiveWindowMeta {
                         app_id,
                         app_name,
                         window_title,
                         bounds,
-                        is_terminal: false,
+                        is_terminal,
                     };
                 }
             }
@@ -1328,12 +1629,13 @@ fn detect_active_window_x11() -> ActiveWindowMeta {
                 ) {
                     let (app_id, app_name) = parse_xprop_wm_class(&props);
                     let window_title = parse_xprop_wm_name(&props);
+                    let is_terminal = is_linux_terminal_class(app_id.as_deref());
                     return ActiveWindowMeta {
                         app_id,
                         app_name,
                         window_title,
                         bounds: None,
-                        is_terminal: false,
+                        is_terminal,
                     };
                 }
             }
@@ -1551,6 +1853,20 @@ pub fn position_overlay_with_size(
     }
 
     if detect_display_server() == DisplayServer::X11 {
+        if command_exists("xdotool") {
+            if let Some((mx, my)) = run_stdout("xdotool", &["getmouselocation", "--shell"])
+                .and_then(|s| parse_xdotool_mouse_location(&s))
+            {
+                let target_x = (mx + 12.0).round() as i32;
+                let target_y = (my + 12.0).round() as i32;
+                if window
+                    .set_position(tauri::PhysicalPosition::new(target_x, target_y))
+                    .is_ok()
+                {
+                    return Ok(());
+                }
+            }
+        }
         if let Some(b) = bounds {
             let target_x = (b.x + b.width * 0.5).round() as i32;
             let target_y = (b.y + b.height * 0.35).round() as i32;
@@ -1570,6 +1886,7 @@ pub fn position_overlay_with_size(
 impl PlatformBridge for LinuxBridge {
     fn check_accessibility(&self) -> AccessibilityStatus {
         let ds = detect_display_server();
+        let desktop = detect_desktop_environment();
         match ds {
             DisplayServer::Wayland => {
                 let has_wl_clip = command_exists("wl-copy") && command_exists("wl-paste");
@@ -1586,43 +1903,59 @@ impl PlatformBridge for LinuxBridge {
                     };
                 }
 
+                let platform = match desktop {
+                    LinuxDesktop::Gnome => "linux-gnome",
+                    LinuxDesktop::Kde => "linux-kde",
+                    LinuxDesktop::Sway => "linux-sway",
+                    _ => "linux-wayland",
+                };
                 let has_wtype = command_exists("wtype");
-                let instructions = match (has_wl_clip, has_wtype) {
-                    (true, true) => {
-                        "Wayland detected (`wl-clipboard` + `wtype` ready): use your global shortcut to trigger Itzam on selected text with silent auto-paste."
+                let instructions = match (desktop, has_wl_clip, has_wtype) {
+                    (LinuxDesktop::Gnome | LinuxDesktop::Kde, true, _) => {
+                        "Wayland desktop detected (`wl-clipboard` + XDG Portals + AT-SPI2 ready): global shortcuts and one-time approved auto-paste work natively via XDG Desktop Portals."
                     }
-                    (true, false) => {
-                        "Wayland detected (`wl-clipboard` ready): use your global shortcut to trigger Itzam. Install `wtype` for automatic silent paste (otherwise suggestions are copied to your clipboard)."
+                    (_, true, true) => {
+                        "Wayland detected (`wl-clipboard` + `wtype` + AT-SPI2 ready): highlight text or press your global shortcut to trigger Itzam with silent auto-paste."
                     }
-                    (false, _) => {
-                        "Wayland detected: install `wl-clipboard` (for selection & clipboard capture) and optionally `wtype` (for automatic paste)."
+                    (_, true, false) => {
+                        "Wayland detected (`wl-clipboard` ready): highlight text or press your global shortcut to trigger Itzam. Uses XDG Portal paste or copies cleanly to clipboard."
+                    }
+                    (_, false, _) => {
+                        "Wayland detected: install `wl-clipboard` (e.g. `sudo apt install wl-clipboard` or `sudo dnf install wl-clipboard`) to enable selection capture and paste."
                     }
                 };
 
                 AccessibilityStatus {
                     granted: has_wl_clip,
-                    platform: "linux-wayland".into(),
+                    platform: platform.into(),
                     instructions: instructions.into(),
                 }
             }
             DisplayServer::X11 => {
                 let has_clip = command_exists("xclip") || command_exists("xsel");
                 let has_xdotool = command_exists("xdotool");
+                let platform = match desktop {
+                    LinuxDesktop::Cinnamon => "linux-cinnamon",
+                    LinuxDesktop::Xfce => "linux-xfce",
+                    LinuxDesktop::Kde => "linux-kde",
+                    LinuxDesktop::Gnome => "linux-gnome",
+                    _ => "linux-x11",
+                };
                 let instructions = match (has_clip, has_xdotool) {
                     (true, true) => {
-                        "X11 detected (`xclip`/`xsel` + `xdotool` ready): primary selection capture, active window profiling, and silent paste are enabled."
+                        "X11 detected (`xclip`/`xsel` + `xdotool` + AT-SPI2 ready): auto-show on highlight, active window profiling, and silent paste are enabled."
                     }
                     (true, false) => {
-                        "X11 detected (`xclip`/`xsel` ready): install `xdotool` for active window detection and automatic silent paste (otherwise suggestions copy to clipboard)."
+                        "X11 detected (`xclip`/`xsel` ready): install `xdotool` (`sudo apt install xdotool`) for cursor positioning, active window profiling, and automatic silent paste."
                     }
                     (false, _) => {
-                        "X11 detected: install `xclip` (or `xsel`) and `xdotool` to enable selection capture and silent paste."
+                        "X11 detected: install `xclip` and `xdotool` (`sudo apt install xclip xdotool`) to enable selection capture and silent paste."
                     }
                 };
 
                 AccessibilityStatus {
                     granted: has_clip,
-                    platform: "linux-x11".into(),
+                    platform: platform.into(),
                     instructions: instructions.into(),
                 }
             }
@@ -1633,12 +1966,10 @@ impl PlatformBridge for LinuxBridge {
         let ds = detect_display_server();
         let hyprland = ds == DisplayServer::Wayland && is_hyprland_session();
 
-        let meta = if hyprland {
-            detect_active_window_hyprland()
-        } else if ds == DisplayServer::X11 {
-            detect_active_window_x11()
+        let meta = if ds == DisplayServer::Wayland {
+            detect_active_window_wayland()
         } else {
-            ActiveWindowMeta::default()
+            detect_active_window_x11()
         };
 
         // 1. Capture primary (highlighted) selection first (<5 ms).
@@ -1708,10 +2039,15 @@ impl PlatformBridge for LinuxBridge {
             if hyprland_send_shortcut("v", target.address.as_deref(), target.is_terminal) {
                 Ok(true)
             } else {
-                synthesize_ctrl_v(ds)
+                synthesize_ctrl_v(ds, target.is_terminal)
             }
         } else {
-            synthesize_ctrl_v(ds)
+            let is_term = if ds == DisplayServer::X11 {
+                detect_active_window_x11().is_terminal
+            } else {
+                detect_active_window_wayland().is_terminal
+            };
+            synthesize_ctrl_v(ds, is_term)
         };
 
         match pasted {
@@ -1918,5 +2254,57 @@ foreground = '#1c1e26'
         let (ax, ay) = resolve_hyprland_anchor_point((200.0, 300.0), Some(&win), (64.0, 64.0));
         assert!(ax >= win.x && ax <= win.x + win.width);
         assert!(ay >= win.y && ay <= win.y + win.height);
+    }
+
+    #[test]
+    fn detects_linux_desktop_environments() {
+        assert_eq!(
+            detect_desktop_environment_from_env(Some("abc"), None, Some("GNOME"), None),
+            LinuxDesktop::Hyprland
+        );
+        assert_eq!(
+            detect_desktop_environment_from_env(None, Some("/run/sway.sock"), None, None),
+            LinuxDesktop::Sway
+        );
+        assert_eq!(
+            detect_desktop_environment_from_env(None, None, Some("ubuntu:GNOME"), None),
+            LinuxDesktop::Gnome
+        );
+        assert_eq!(
+            detect_desktop_environment_from_env(None, None, Some("KDE"), Some("plasma")),
+            LinuxDesktop::Kde
+        );
+        assert_eq!(
+            detect_desktop_environment_from_env(None, None, Some("X-Cinnamon"), Some("cinnamon")),
+            LinuxDesktop::Cinnamon
+        );
+        assert_eq!(
+            detect_desktop_environment_from_env(None, None, Some("XFCE"), None),
+            LinuxDesktop::Xfce
+        );
+    }
+
+    #[test]
+    fn parses_sway_tree_and_xdotool_mouse() {
+        let sway = r#"{
+            "nodes": [{
+                "focused": false,
+                "nodes": [{
+                    "focused": true,
+                    "app_id": "firefox",
+                    "name": "Gmail — Mozilla Firefox",
+                    "rect": { "x": 10, "y": 20, "width": 1200, "height": 800 }
+                }]
+            }]
+        }"#;
+        let (app_id, app_name, title, bounds) =
+            parse_sway_focused_window(sway).expect("focused sway node");
+        assert_eq!(app_id.as_deref(), Some("firefox"));
+        assert_eq!(app_name.as_deref(), Some("firefox"));
+        assert_eq!(title.as_deref(), Some("Gmail — Mozilla Firefox"));
+        assert_eq!(bounds.unwrap().width, 1200.0);
+
+        let mouse = "X=712\nY=430\nSCREEN=0\nWINDOW=12345\n";
+        assert_eq!(parse_xdotool_mouse_location(mouse), Some((712.0, 430.0)));
     }
 }

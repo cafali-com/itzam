@@ -474,9 +474,23 @@ pub fn run() {
             }
 
             // Start Linux / Omarchy Unix socket listener (`itzam --trigger` + Omarchy panel IPC)
-            // + Wayland primary-selection & Hyprland focus/workspace dismiss watchers
+            // + Wayland/X11 primary-selection & focus/workspace dismiss watchers
+            // + XDG Desktop Portal GlobalShortcuts on non-Hyprland Wayland (GNOME 48+, KDE Plasma 6)
             #[cfg(target_os = "linux")]
             {
+                if crate::platform::linux::detect_display_server()
+                    == crate::platform::linux::DisplayServer::Wayland
+                    && !crate::platform::linux::is_hyprland_session()
+                {
+                    let portal_app = app.handle().clone();
+                    crate::platform::linux_portal::start_global_shortcuts_portal(
+                        initial_settings.trigger.global_shortcut.clone(),
+                        std::sync::Arc::new(move || {
+                            trigger_overlay_from_hotkey(&portal_app);
+                        }),
+                    );
+                }
+
                 let sock_app = app.handle().clone();
                 if let Err(err) = crate::platform::linux::start_trigger_socket_listener(Box::new(
                     move |cmd| match cmd {

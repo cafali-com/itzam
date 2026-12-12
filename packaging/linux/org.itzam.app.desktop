@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Itzam
+GenericName=Local Writing Assistant
+Comment=Private, local-first AI writing assistant for grammar, refinement, and translation
+Exec=itzam
+Icon=org.itzam.app
+Terminal=false
+Categories=Utility;TextTools;Office;
+Keywords=writing;grammar;proofread;translate;ai;local;
+StartupWMClass=itzam
+StartupNotify=false
