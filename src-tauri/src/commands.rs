@@ -15,6 +15,7 @@ use crate::platform::{AccessibilityStatus, ApplyOutcome, SelectionContext};
 use crate::profiles::match_profile;
 use crate::settings::{save_settings, ContextProfile, Settings};
 use crate::snooze::SnoozeStatus;
+use crate::updater::{UpdateCheckResult, UpdaterEnvironment};
 use crate::{apply_global_shortcut, show_overlay_window, AppState};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -328,6 +329,21 @@ fn resolved_log_dir(app: &AppHandle) -> PathBuf {
     app.path()
         .app_log_dir()
         .unwrap_or_else(|_| default_log_dir())
+}
+
+#[tauri::command]
+pub fn get_updater_info() -> UpdaterEnvironment {
+    crate::updater::detect_updater_environment()
+}
+
+#[tauri::command]
+pub async fn check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, String> {
+    crate::updater::check_for_updates(&app).await
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    crate::updater::install_update(&app).await
 }
 
 #[tauri::command]

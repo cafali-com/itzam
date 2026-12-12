@@ -1,15 +1,18 @@
 import { For, Show, createSignal, onCleanup } from "solid-js";
 import { t, type TranslationKey } from "../i18n";
-import { AppsGridIcon, FolderIcon, RefreshIcon } from "../lib/icons";
+import { AppsGridIcon, CopyIcon, DownloadIcon, FolderIcon, RefreshIcon } from "../lib/icons";
 import { api } from "../lib/ipc";
 import type {
   AccessibilityStatus,
   HistoryRetention,
   InstalledApp,
   Settings,
+  UpdateCheckResult,
+  UpdateProgressEvent,
+  UpdaterEnvironment,
 } from "../lib/types";
 import { AppIconThumb, AppPickerModal, resolveAppDisplay } from "./AppPickerModal";
-import { HISTORY_RETENTION_OPTIONS } from "./constants";
+import { HISTORY_RETENTION_OPTIONS, formatBytes } from "./constants";
 
 interface GeneralTabProps {
   settings: () => Settings;
@@ -18,6 +21,14 @@ interface GeneralTabProps {
   installedApps: () => InstalledApp[];
   loadingApps: () => boolean;
   onRefreshApps: () => Promise<void>;
+  updaterEnv: () => UpdaterEnvironment | null;
+  updateCheck: () => UpdateCheckResult | null;
+  updateProgress: () => UpdateProgressEvent | null;
+  updateError: () => string | null;
+  checkingUpdates: () => boolean;
+  installingUpdate: () => boolean;
+  onCheckForUpdates: () => Promise<void>;
+  onInstallUpdate: () => Promise<void>;
   patchSettings: (mutator: (draft: Settings) => void) => Promise<void>;
   onSettingsUpdated: (saved: Settings) => void;
   onRequestAccessibility: () => Promise<void>;
@@ -61,6 +72,7 @@ export function GeneralTab(props: GeneralTabProps) {
   const [axBusy, setAxBusy] = createSignal(false);
   const [hyprFeedback, setHyprFeedback] = createSignal<string | null>(null);
   const [pickingIgnoredApps, setPickingIgnoredApps] = createSignal(false);
+  const [copiedUpdateCmd, setCopiedUpdateCmd] = createSignal(false);
 
   let recordListener: ((ev: KeyboardEvent) => void) | null = null;
 
@@ -542,6 +554,164 @@ export function GeneralTab(props: GeneralTabProps) {
             <FolderIcon />
             <span>{t("general.openLogsFolder")}</span>
           </button>
+        </div>
+      </div>
+
+      {/* Software Updates */}
+      <div class="section-card">
+        <h2 class="section-title">{t("updates.section")}</h2>
+
+        <div class="setting-row">
+          <div style={{ flex: "1", "min-width": "0" }}>
+            <div class="model-name-line">
+              <span class="setting-label">{t("updates.currentVersion")}</span>
+              <span class="badge mono">
+                v{props.updaterEnv()?.current_version ?? "0.1.0"}
+              </span>
+              <Show when={props.updaterEnv()?.package_managed && props.updaterEnv()?.package_manager}>
+                <span class="badge accent">{props.updaterEnv()!.package_manager}</span>
+              </Show>
+            </div>
+            <Show
+              when={props.updateCheck()}
+              fallback={
+                <div class="setting-help">
+                  {props.updaterEnv()?.package_managed && props.updaterEnv()?.update_command
+                    ? t("updates.managedBy", {
+                        manager: props.updaterEnv()!.package_manager ?? "package manager",
+                      })
+                    : "GitHub Releases · cafali-com/itzam"}
+                </div>
+              }
+            >
+              {(res) => (
+                <div class="setting-help">
+                  {res().available && res().version
+                    ? t("updates.available", { version: res().version! })
+                    : t("updates.upToDate", { version: res().current_version })}
+                </div>
+              )}
+            </Show>
+          </div>
+
+          <div class="row-actions">
+            <Show
+              when={
+                props.updateCheck()?.available &&
+                !props.updaterEnv()?.package_managed &&
+                !props.installingUpdate()
+              }
+            >
+              <button
+                type="button"
+                class="btn btn-sm btn-primary"
+                onClick={() => void props.onInstallUpdate()}
+              >
+                <DownloadIcon />
+                <span>{t("updates.installRestart")}</span>
+              </button>
+            </Show>
+
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={props.checkingUpdates() || props.installingUpdate()}
+              onClick={() => void props.onCheckForUpdates()}
+            >
+              <RefreshIcon />
+              <span>
+                {props.checkingUpdates() ? t("updates.checking") : t("updates.checkNow")}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Live Update Download / Install Progress */}
+        <Show when={props.installingUpdate() && props.updateProgress()}>
+          {(prog) => (
+            <div class="download-progress-row" style={{ "margin-top": "10px", padding: 0 }}>
+              <div class="progress-track">
+                <div
+                  class="progress-fill"
+                  style={{ width: `${Math.min(100, Math.max(0, prog().percent))}%` }}
+                />
+              </div>
+              <div class="progress-meta">
+                <span>
+                  {prog().stage === "installing"
+                    ? t("updates.installing")
+                    : prog().stage === "relaunching"
+                      ? t("updates.relaunching")
+                      : t("updates.downloading", {
+                          version: prog().version ?? props.updateCheck()?.version ?? "",
+                        })}
+                  <Show when={prog().stage === "downloading" && prog().downloaded_bytes > 0}>
+                    {" · "}
+                    {formatBytes(prog().downloaded_bytes)}
+                    <Show when={(prog().total_bytes ?? 0) > 0}>
+                      {" / "}
+                      {formatBytes(prog().total_bytes!)}
+                    </Show>
+                  </Show>
+                </span>
+                <span>{Math.round(prog().percent)}%</span>
+              </div>
+            </div>
+          )}
+        </Show>
+
+        {/* Package-managed Linux (Omarchy/AUR) update command helper */}
+        <Show when={props.updaterEnv()?.package_managed && props.updaterEnv()?.update_command}>
+          <div class="folder-item" style={{ "margin-top": "10px" }}>
+            <span class="mono" style={{ "user-select": "text" }}>
+              {props.updaterEnv()!.update_command}
+            </span>
+            <button
+              type="button"
+              class="btn btn-sm"
+              onClick={async () => {
+                const cmd = props.updaterEnv()?.update_command;
+                if (!cmd) return;
+                await api.copyText(cmd);
+                setCopiedUpdateCmd(true);
+                window.setTimeout(() => setCopiedUpdateCmd(false), 1500);
+              }}
+            >
+              <CopyIcon />
+              <span>{copiedUpdateCmd() ? t("overlay.copied") : t("overlay.copy")}</span>
+            </button>
+          </div>
+        </Show>
+
+        {/* Release Notes preview when an update is available */}
+        <Show when={props.updateCheck()?.available && props.updateCheck()?.notes}>
+          <div class="inline-alert" style={{ "margin-top": "10px", "white-space": "pre-wrap" }}>
+            {props.updateCheck()!.notes}
+          </div>
+        </Show>
+
+        <Show when={props.updateError()}>
+          {(err) => (
+            <div class="inline-alert danger" style={{ "margin-top": "10px" }}>
+              {err()}
+            </div>
+          )}
+        </Show>
+
+        <div class="setting-row" style={{ "margin-top": "6px" }}>
+          <div>
+            <div class="setting-label">{t("updates.autoCheck")}</div>
+            <div class="setting-help">{t("updates.autoCheckHelp")}</div>
+          </div>
+          <input
+            type="checkbox"
+            checked={props.settings().general.auto_check_updates ?? true}
+            onChange={(e) =>
+              void props.patchSettings((d) => {
+                d.general.auto_check_updates = e.currentTarget.checked;
+              })
+            }
+          />
         </div>
       </div>
     </>

@@ -114,6 +114,10 @@ fn default_ui_language() -> String {
     "system".into()
 }
 
+fn default_auto_check_updates() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeneralSettings {
     pub launch_at_login: bool,
@@ -122,9 +126,12 @@ pub struct GeneralSettings {
     pub onboarding_completed: bool,
     #[serde(default)]
     pub history_retention: HistoryRetention,
-    /// UI locale: "system" (OS auto-detect) or one of en, es, pt, de, fr, it, ja, zh-CN, ko, hi.
+    /// UI locale: "system" (OS auto-detect) or one of en, es, pt, de, fr, it, ja, zh-CN, ko, hi, nl, ru, pl.
     #[serde(default = "default_ui_language")]
     pub ui_language: String,
+    /// Check GitHub Releases quietly on startup and notify when a newer version is available.
+    #[serde(default = "default_auto_check_updates")]
+    pub auto_check_updates: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -197,6 +204,7 @@ impl Default for Settings {
                 onboarding_completed: false,
                 history_retention: HistoryRetention::Days30,
                 ui_language: default_ui_language(),
+                auto_check_updates: default_auto_check_updates(),
             },
         }
     }

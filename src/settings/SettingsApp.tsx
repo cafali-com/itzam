@@ -29,6 +29,9 @@ import type {
   Settings,
   ThemeMode,
   UiLanguageSetting,
+  UpdateCheckResult,
+  UpdateProgressEvent,
+  UpdaterEnvironment,
 } from "../lib/types";
 import { ActionsTab } from "./ActionsTab";
 import { SUPPORTED_LANGUAGES } from "./constants";
@@ -60,6 +63,12 @@ export function SettingsApp() {
   const [loadingApps, setLoadingApps] = createSignal(false);
   const [showLoreModal, setShowLoreModal] = createSignal(false);
   const [logoTapCount, setLogoTapCount] = createSignal(0);
+  const [updaterEnv, setUpdaterEnv] = createSignal<UpdaterEnvironment | null>(null);
+  const [updateCheck, setUpdateCheck] = createSignal<UpdateCheckResult | null>(null);
+  const [updateProgress, setUpdateProgress] = createSignal<UpdateProgressEvent | null>(null);
+  const [updateError, setUpdateError] = createSignal<string | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = createSignal(false);
+  const [installingUpdate, setInstallingUpdate] = createSignal(false);
 
   let logoClickResetTimer: number | undefined;
 
@@ -114,7 +123,7 @@ export function SettingsApp() {
   }
 
   async function refreshAll() {
-    const [s, hist, c, h, r, a, l] = await Promise.all([
+    const [s, hist, c, h, r, a, l, uEnv] = await Promise.all([
       api.getSettings(),
       api.getHistory(),
       api.getCatalog(),
@@ -122,6 +131,7 @@ export function SettingsApp() {
       api.getRuntimeInfo(),
       api.getAccessibilityStatus(),
       api.getLogDir(),
+      api.getUpdaterInfo(),
     ]);
     setSettings(s);
     applyTheme(s.theme);
@@ -132,6 +142,7 @@ export function SettingsApp() {
     setRuntime(r);
     setAx(a);
     setLogDir(l);
+    setUpdaterEnv(uEnv);
   }
 
   onMount(async () => {
@@ -186,11 +197,35 @@ export function SettingsApp() {
       },
     );
 
+    const unlistenUpdateAvailable = await listen<UpdateCheckResult>(
+      "itzam://update-available",
+      (e) => {
+        setUpdateCheck(e.payload);
+        setUpdaterEnv(e.payload.env);
+        setUpdateError(null);
+      },
+    );
+
+    const unlistenUpdateProgress = await listen<UpdateProgressEvent>(
+      "itzam://update-progress",
+      (e) => {
+        setUpdateProgress(e.payload);
+        if (e.payload.stage === "error") {
+          setUpdateError(e.payload.error ?? "Update failed");
+          setInstallingUpdate(false);
+        } else if (e.payload.stage === "up_to_date") {
+          setInstallingUpdate(false);
+        }
+      },
+    );
+
     onCleanup(() => {
       unlistenSettings();
       unlistenHistory();
       unlistenRuntime();
       unlistenDownload();
+      unlistenUpdateAvailable();
+      unlistenUpdateProgress();
     });
   });
 
@@ -272,6 +307,39 @@ export function SettingsApp() {
     }
   }
 
+  async function handleCheckForUpdates() {
+    setCheckingUpdates(true);
+    setUpdateError(null);
+    try {
+      const res = await api.checkForUpdates();
+      setUpdateCheck(res);
+      setUpdaterEnv(res.env);
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }
+
+  async function handleInstallUpdate() {
+    setInstallingUpdate(true);
+    setUpdateError(null);
+    setUpdateProgress({
+      stage: "downloading",
+      downloaded_bytes: 0,
+      total_bytes: null,
+      percent: 0,
+      version: updateCheck()?.version ?? null,
+      error: null,
+    });
+    try {
+      await api.installUpdate();
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+      setInstallingUpdate(false);
+    }
+  }
+
   async function handleCancelDownload(id: string) {
     try {
       await api.cancelDownload(id);
@@ -335,6 +403,16 @@ export function SettingsApp() {
         </div>
 
         <div class="sidebar-footer">
+          <Show when={updateCheck()?.available && updateCheck()?.version}>
+            <button
+              type="button"
+              class="btn btn-primary"
+              style={{ "font-size": "12px" }}
+              onClick={() => setTab("general")}
+            >
+              {t("updates.sidebarBadge", { version: updateCheck()!.version! })}
+            </button>
+          </Show>
           <div class="runtime-pill" title={runtime()?.last_error ?? undefined}>
             <span>
               <span class={`status-dot ${runtime()?.status ?? "sleeping"}`} />
@@ -627,6 +705,14 @@ export function SettingsApp() {
                   installedApps={installedApps}
                   loadingApps={loadingApps}
                   onRefreshApps={() => loadInstalledApps(true)}
+                  updaterEnv={updaterEnv}
+                  updateCheck={updateCheck}
+                  updateProgress={updateProgress}
+                  updateError={updateError}
+                  checkingUpdates={checkingUpdates}
+                  installingUpdate={installingUpdate}
+                  onCheckForUpdates={handleCheckForUpdates}
+                  onInstallUpdate={handleInstallUpdate}
                   patchSettings={patchSettings}
                   onSettingsUpdated={(saved) => {
                     setSettings(saved);

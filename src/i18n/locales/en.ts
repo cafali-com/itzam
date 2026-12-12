@@ -204,6 +204,22 @@ export const en = {
   "retention.days5": "Keep for 5 days",
   "retention.days30": "Keep for 30 days (Default)",
   "retention.forever": "Keep forever",
+
+  // Software Updates
+  "updates.section": "Software Updates",
+  "updates.currentVersion": "Current Version",
+  "updates.checkNow": "Check for Updates",
+  "updates.checking": "Checking…",
+  "updates.upToDate": "You’re up to date (v{version})",
+  "updates.available": "Update available: v{version}",
+  "updates.installRestart": "Download & Restart",
+  "updates.downloading": "Downloading v{version}…",
+  "updates.installing": "Installing update…",
+  "updates.relaunching": "Restarting Itzam…",
+  "updates.autoCheck": "Check for updates automatically",
+  "updates.autoCheckHelp": "Quietly check GitHub Releases on startup and show a notice when a new version is ready.",
+  "updates.managedBy": "Managed by {manager}. Run this command to update:",
+  "updates.sidebarBadge": "Update v{version} ready",
 } as const;
 
 export type TranslationKey = keyof typeof en;

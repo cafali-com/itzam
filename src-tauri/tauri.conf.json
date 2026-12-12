@@ -48,6 +48,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "category": "Utility",
     "shortDescription": "Private, local-first AI writing assistant",
@@ -61,5 +62,13 @@
       "icons/icon.ico",
       "icons/icon.png"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJBOERCRUQ2MkNGMzg2NzUKUldSMWh2TXMxcjZOS3UyK0xxdGx6T292QjZSTGhJanNpZjVRL1RKeDdKdzZaNk0wOENyVnd3dTQK",
+      "endpoints": [
+        "https://github.com/cafali-com/itzam/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

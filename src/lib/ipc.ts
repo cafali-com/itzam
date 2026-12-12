@@ -10,6 +10,8 @@ import type {
   ModelRuntimeInfo,
   Settings,
   ThemeMode,
+  UpdateCheckResult,
+  UpdaterEnvironment,
 } from "./types";
 
 export function applyTheme(mode: ThemeMode): void {
@@ -56,6 +58,9 @@ export const api = {
   openAccessibilitySettings: () => invoke<void>("open_accessibility_settings"),
   requestAccessibilityPrompt: () =>
     invoke<AccessibilityStatus>("request_accessibility_prompt"),
+  getUpdaterInfo: () => invoke<UpdaterEnvironment>("get_updater_info"),
+  checkForUpdates: () => invoke<UpdateCheckResult>("check_for_updates"),
+  installUpdate: () => invoke<void>("install_update"),
   installHyprlandConfig: () => invoke<string>("install_hyprland_config"),
   setLaunchAtLogin: (enabled: boolean) =>
     invoke<Settings>("set_launch_at_login", { enabled }),

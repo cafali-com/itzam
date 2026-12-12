@@ -1,0 +1,42 @@
+# Maintainer: Carlos Lizaola <carlos@cafali.com>
+pkgname=itzam-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Open-source, local-first writing assistant with floating HUD, context profiles, and local GGUF inference"
+arch=('x86_64')
+url="https://github.com/cafali-com/itzam"
+license=('GPL-3.0-or-later')
+depends=(
+  'gtk3'
+  'webkit2gtk-4.1'
+  'libayatana-appindicator'
+  'openssl'
+  'wl-clipboard'
+)
+optdepends=(
+  'hyprland: native Hyprland overlay positioning, Lua HUD, and cursor anchoring (Omarchy)'
+  'llama.cpp: reuse system llama-server instead of downloading the bundled runtime'
+  'ollama: use models served by local Ollama'
+)
+provides=('itzam')
+conflicts=('itzam')
+options=('!strip')
+source=(
+  "Itzam_${pkgver}_amd64.deb::https://github.com/cafali-com/itzam/releases/download/v${pkgver}/Itzam_${pkgver}_amd64.deb"
+  "itzam-hyprland-${pkgver}.conf::https://raw.githubusercontent.com/cafali-com/itzam/v${pkgver}/packaging/hyprland/itzam.conf"
+  "itzam-hyprland-${pkgver}.lua::https://raw.githubusercontent.com/cafali-com/itzam/v${pkgver}/packaging/hyprland/itzam.lua"
+)
+sha256sums=(
+  'SKIP'
+  'SKIP'
+  'SKIP'
+)
+
+package() {
+  bsdtar -xf "${srcdir}/data.tar."* -C "${pkgdir}"
+
+  install -Dm644 "${srcdir}/itzam-hyprland-${pkgver}.conf" \
+    "${pkgdir}/usr/share/itzam/hyprland/itzam.conf"
+  install -Dm644 "${srcdir}/itzam-hyprland-${pkgver}.lua" \
+    "${pkgdir}/usr/share/itzam/hyprland/itzam.lua"
+}

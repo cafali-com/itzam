@@ -9,6 +9,7 @@ pub mod platform;
 pub mod profiles;
 pub mod settings;
 pub mod snooze;
+pub mod updater;
 
 use crate::ai::llama_server::LlamaServerManager;
 use crate::ai::{DownloadManager, InferenceProvider};
@@ -391,6 +392,8 @@ pub fn run() {
                 .level(log_level)
                 .build(),
         )
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -420,6 +423,29 @@ pub fn run() {
 
             // Start Superwhisper-style idle model unload reaper
             ai.spawn_idle_reaper(idle_unload_secs.clone());
+
+            // Quietly check for updates shortly after startup if enabled
+            if initial_settings.general.auto_check_updates {
+                let update_app = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+                    match crate::updater::check_for_updates(&update_app).await {
+                        Ok(res) if res.available => {
+                            log::info!(
+                                "Itzam update available: v{} (current v{})",
+                                res.version.as_deref().unwrap_or("unknown"),
+                                res.current_version
+                            );
+                        }
+                        Ok(_) => {
+                            log::debug!("Itzam is up to date");
+                        }
+                        Err(err) => {
+                            log::debug!("Background update check skipped: {err}");
+                        }
+                    }
+                });
+            }
 
             // Configure the pre-warmed overlay window as non-activating / floating
             if let Some(overlay_win) = app.get_webview_window("overlay") {
@@ -933,6 +959,9 @@ pub fn run() {
             commands::get_accessibility_status,
             commands::open_accessibility_settings,
             commands::request_accessibility_prompt,
+            commands::get_updater_info,
+            commands::check_for_updates,
+            commands::install_update,
             commands::install_hyprland_config,
             commands::set_launch_at_login,
             commands::update_global_shortcut,

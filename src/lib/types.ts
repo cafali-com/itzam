@@ -97,6 +97,7 @@ export interface Settings {
     onboarding_completed: boolean;
     history_retention: HistoryRetention;
     ui_language?: UiLanguageSetting;
+    auto_check_updates?: boolean;
   };
 }
 
@@ -206,5 +207,32 @@ export interface DownloadProgressEvent {
   total_bytes: number;
   percent: number;
   status: DownloadStatus;
+  error: string | null;
+}
+
+export interface UpdaterEnvironment {
+  current_version: string;
+  platform: string;
+  package_managed: boolean;
+  package_manager: string | null;
+  update_command: string | null;
+  can_self_update: boolean;
+}
+
+export interface UpdateCheckResult {
+  available: boolean;
+  current_version: string;
+  version: string | null;
+  date: string | null;
+  notes: string | null;
+  env: UpdaterEnvironment;
+}
+
+export interface UpdateProgressEvent {
+  stage: "checking" | "downloading" | "installing" | "relaunching" | "up_to_date" | "available" | "error";
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  percent: number;
+  version: string | null;
   error: string | null;
 }
