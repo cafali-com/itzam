@@ -10,33 +10,53 @@ depends=(
   'gtk3'
   'webkit2gtk-4.1'
   'libayatana-appindicator'
+  'librsvg'
   'openssl'
-  'wl-clipboard'
+  'hicolor-icon-theme'
 )
 optdepends=(
-  'hyprland: native Hyprland overlay positioning, Lua HUD, and cursor anchoring (Omarchy)'
+  'wl-clipboard: Wayland selection capture and silent paste'
+  'wtype: Wayland auto-paste on wlroots compositors (Hyprland/Sway)'
+  'hyprland: native Hyprland/Omarchy overlay positioning, Lua HUD, and cursor anchoring'
+  'xclip: X11 selection capture (XFCE/Cinnamon/MATE/i3)'
+  'xdotool: X11 active window profiling, cursor positioning, and silent paste'
   'llama.cpp: reuse system llama-server instead of downloading the bundled runtime'
   'ollama: use models served by local Ollama'
 )
 provides=('itzam')
 conflicts=('itzam')
-options=('!strip')
+options=('!strip' '!debug')
+noextract=("Itzam_${pkgver}_amd64.deb")
 source=(
   "Itzam_${pkgver}_amd64.deb::https://github.com/cafali-com/itzam/releases/download/v${pkgver}/Itzam_${pkgver}_amd64.deb"
-  "itzam-hyprland-${pkgver}.conf::https://raw.githubusercontent.com/cafali-com/itzam/v${pkgver}/packaging/hyprland/itzam.conf"
-  "itzam-hyprland-${pkgver}.lua::https://raw.githubusercontent.com/cafali-com/itzam/v${pkgver}/packaging/hyprland/itzam.lua"
+  "itzam-${pkgver}.tar.gz::https://github.com/cafali-com/itzam/archive/refs/tags/v${pkgver}.tar.gz"
 )
 sha256sums=(
-  'SKIP'
-  'SKIP'
-  'SKIP'
+  '645b2c842fd55175c030ac0356c40362130146d7a7c98c700b666d739775d81d'
+  '2ec053a75497a2d597cb716c318699f360506d292539a8c4c897c8a70492d96f'
 )
 
 package() {
-  bsdtar -xf "${srcdir}/data.tar."* -C "${pkgdir}"
+  # Extract prebuilt binary, icons, and desktop entry from the official release .deb
+  bsdtar -O -xf "${srcdir}/Itzam_${pkgver}_amd64.deb" 'data.tar.*' | bsdtar -xf - -C "${pkgdir}"
 
-  install -Dm644 "${srcdir}/itzam-hyprland-${pkgver}.conf" \
+  # Ensure desktop entry uses the canonical app ID and clean permissions
+  chmod 755 "${pkgdir}/usr/bin/itzam"
+
+  # Install Hyprland integration files
+  local _src="${srcdir}/itzam-${pkgver}"
+  install -Dm644 "${_src}/packaging/hyprland/itzam.conf" \
     "${pkgdir}/usr/share/itzam/hyprland/itzam.conf"
-  install -Dm644 "${srcdir}/itzam-hyprland-${pkgver}.lua" \
+  install -Dm644 "${_src}/packaging/hyprland/itzam.lua" \
     "${pkgdir}/usr/share/itzam/hyprland/itzam.lua"
+
+  # Install Omarchy bar widget assets
+  install -Dm644 "${_src}/packaging/omarchy/itzam-panel/BarWidget.qml" \
+    "${pkgdir}/usr/share/itzam/omarchy/itzam-panel/BarWidget.qml"
+  install -Dm644 "${_src}/packaging/omarchy/itzam-panel/manifest.json" \
+    "${pkgdir}/usr/share/itzam/omarchy/itzam-panel/manifest.json"
+  install -Dm644 "${_src}/packaging/omarchy/itzam-panel/itzam-mark.png" \
+    "${pkgdir}/usr/share/itzam/omarchy/itzam-panel/itzam-mark.png"
+  install -Dm644 -t "${pkgdir}/usr/share/itzam/omarchy/itzam-panel/i18n" \
+    "${_src}/packaging/omarchy/itzam-panel/i18n/"*.json
 }

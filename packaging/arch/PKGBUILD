@@ -26,7 +26,7 @@ makedepends=(
   'bun'
 )
 source=("$pkgname-$pkgver.tar.gz::https://github.com/cafali-com/itzam/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('2ec053a75497a2d597cb716c318699f360506d292539a8c4c897c8a70492d96f')
 
 build() {
   cd "$pkgname-$pkgver"
@@ -44,9 +44,10 @@ package() {
   install -Dm644 "packaging/hyprland/itzam.conf" "$pkgdir/usr/share/itzam/hyprland/itzam.conf"
 
   # Optional Omarchy Quickshell bar panel assets
-  install -dm755 "$pkgdir/usr/share/itzam/omarchy/itzam-panel/i18n"
-  install -Dm644 packaging/omarchy/itzam-panel/*.json packaging/omarchy/itzam-panel/*.qml packaging/omarchy/itzam-panel/*.svg \
-    "$pkgdir/usr/share/itzam/omarchy/itzam-panel/"
-  install -Dm644 packaging/omarchy/itzam-panel/i18n/*.json \
-    "$pkgdir/usr/share/itzam/omarchy/itzam-panel/i18n/"
+  install -Dm644 -t "$pkgdir/usr/share/itzam/omarchy/itzam-panel" \
+    packaging/omarchy/itzam-panel/manifest.json \
+    packaging/omarchy/itzam-panel/BarWidget.qml \
+    packaging/omarchy/itzam-panel/itzam-mark.png
+  install -Dm644 -t "$pkgdir/usr/share/itzam/omarchy/itzam-panel/i18n" \
+    packaging/omarchy/itzam-panel/i18n/*.json
 }
