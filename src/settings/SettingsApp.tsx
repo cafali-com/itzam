@@ -1,12 +1,15 @@
-import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { JSX } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import {
   ActionsNavIcon,
   AppearanceNavIcon,
+  CheckIcon,
+  CloseIcon,
   CpuNavIcon,
   GeneralNavIcon,
   HomeNavIcon,
+  ItzamGlyph,
   ItzamWordmark,
   LanguagesNavIcon,
   ProfilesNavIcon,
@@ -69,6 +72,43 @@ export function SettingsApp() {
   const [updateError, setUpdateError] = createSignal<string | null>(null);
   const [checkingUpdates, setCheckingUpdates] = createSignal(false);
   const [installingUpdate, setInstallingUpdate] = createSignal(false);
+  const [axPromptDismissed, setAxPromptDismissed] = createSignal(false);
+  const [axJustGranted, setAxJustGranted] = createSignal(false);
+  const [axRequestBusy, setAxRequestBusy] = createSignal(false);
+
+  // Auto-poll macOS Accessibility permission while missing so the prompt clears automatically
+  // the moment the user toggles Itzam on in System Settings.
+  createEffect(() => {
+    const status = ax();
+    if (!status || status.platform !== "macos" || status.granted) return;
+
+    const timer = window.setInterval(async () => {
+      try {
+        const fresh = await api.getAccessibilityStatus();
+        setAx(fresh);
+        if (fresh.granted) {
+          setAxJustGranted(true);
+          window.setTimeout(() => {
+            setAxJustGranted(false);
+            setAxPromptDismissed(false);
+          }, 1400);
+        }
+      } catch {
+        // Ignore transient IPC error
+      }
+    }, 2000);
+
+    onCleanup(() => window.clearInterval(timer));
+  });
+
+  async function handleDismissUpdatedBanner() {
+    setUpdaterEnv((prev) => (prev ? { ...prev, just_updated_from: null } : prev));
+    try {
+      await api.dismissUpdateBanner();
+    } catch {
+      // Non-fatal
+    }
+  }
 
   let logoClickResetTimer: number | undefined;
 
@@ -92,7 +132,7 @@ export function SettingsApp() {
     const taps = logoTapCount();
     if (taps === 1) return "Keep tapping… 2 more";
     if (taps === 2) return "One more tap…";
-    return "v0.1.0 · GPLv3";
+    return `v${updaterEnv()?.current_version ?? "0.1.1"} · GPLv3`;
   };
 
   async function loadInstalledApps(refresh = false) {
@@ -118,8 +158,13 @@ export function SettingsApp() {
   }
 
   async function handleRequestAccessibility() {
-    const status = await api.requestAccessibilityPrompt();
-    setAx(status);
+    setAxRequestBusy(true);
+    try {
+      const status = await api.requestAccessibilityPrompt();
+      setAx(status);
+    } finally {
+      setAxRequestBusy(false);
+    }
   }
 
   async function refreshAll() {
@@ -443,6 +488,67 @@ export function SettingsApp() {
           <Show when={settings()}>
           {(s) => (
             <>
+              <Show when={updaterEnv()?.just_updated_from}>
+                {(prevVer) => (
+                  <div class="updated-banner" role="status">
+                    <div class="updated-banner-main">
+                      <span class="updated-banner-icon">
+                        <CheckIcon />
+                      </span>
+                      <div>
+                        <div class="updated-banner-title">
+                          Updated to Itzam v{updaterEnv()!.current_version}
+                        </div>
+                        <div class="updated-banner-sub">
+                          Successfully upgraded from v{prevVer()}. You’re all set.
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      class="icon-btn-sm"
+                      title="Dismiss"
+                      onClick={() => void handleDismissUpdatedBanner()}
+                    >
+                      <CloseIcon />
+                    </button>
+                  </div>
+                )}
+              </Show>
+
+              <Show
+                when={
+                  s().general.onboarding_completed &&
+                  ax()?.platform === "macos" &&
+                  !ax()?.granted &&
+                  axPromptDismissed()
+                }
+              >
+                <div class="ax-inline-banner" role="alert">
+                  <div class="ax-inline-banner-text">
+                    <strong>Accessibility permission required</strong> to detect text selections
+                    and replace text in other apps.
+                  </div>
+                  <div class="row-actions">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-primary"
+                      disabled={axRequestBusy()}
+                      onClick={() => void handleRequestAccessibility()}
+                    >
+                      {t("onboarding.requestPerm")}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      onClick={() => void api.openAccessibilitySettings()}
+                    >
+                      {t("onboarding.openSysSettings")}
+                    </button>
+                  </div>
+                </div>
+              </Show>
+
               <Show when={!s().general.onboarding_completed}>
                 <OnboardingBanner
                   settings={s}
@@ -731,6 +837,92 @@ export function SettingsApp() {
 
       <Show when={showLoreModal()}>
         <ItzamLoreModal onClose={() => setShowLoreModal(false)} />
+      </Show>
+
+      {/* Focused macOS Accessibility Permission Modal (when missing after onboarding) */}
+      <Show
+        when={
+          settings()?.general.onboarding_completed &&
+          ax()?.platform === "macos" &&
+          ((!ax()?.granted && !axPromptDismissed()) || axJustGranted())
+        }
+      >
+        <div class="modal-backdrop">
+          <div class="modal-card ax-modal" role="dialog" aria-modal="true" aria-label="Accessibility Permission Required">
+            <div class="modal-header">
+              <div class="ax-modal-title-row">
+                <span class={`ax-modal-icon ${axJustGranted() ? "granted" : ""}`}>
+                  <Show when={axJustGranted()} fallback={<ItzamGlyph size={18} />}>
+                    <CheckIcon />
+                  </Show>
+                </span>
+                <div>
+                  <h2 class="modal-title">
+                    {axJustGranted()
+                      ? "Accessibility Permission Granted!"
+                      : "Enable Accessibility Permission"}
+                  </h2>
+                  <p class="modal-subtitle">
+                    {axJustGranted()
+                      ? "Itzam is active and ready whenever you select text."
+                      : "macOS requires Accessibility access after installing or updating Itzam."}
+                  </p>
+                </div>
+              </div>
+              <Show when={!axJustGranted()}>
+                <button
+                  type="button"
+                  class="icon-btn-sm"
+                  title="Remind me later"
+                  onClick={() => setAxPromptDismissed(true)}
+                >
+                  <CloseIcon />
+                </button>
+              </Show>
+            </div>
+
+            <Show when={!axJustGranted()}>
+              <div class="modal-body">
+                <p class="ax-modal-copy">
+                  Without Accessibility access, Itzam cannot detect selected text or replace edits
+                  in other apps. Click <strong>Grant Permission</strong> below and toggle{" "}
+                  <strong>Itzam</strong> on under{" "}
+                  <strong>System Settings → Privacy &amp; Security → Accessibility</strong>.
+                </p>
+                <p class="ax-modal-hint">
+                  This window will automatically detect when you turn it on (no restart needed).
+                </p>
+              </div>
+
+              <div class="modal-footer">
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onClick={() => setAxPromptDismissed(true)}
+                >
+                  Later
+                </button>
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    onClick={() => void api.openAccessibilitySettings()}
+                  >
+                    {t("onboarding.openSysSettings")}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-primary"
+                    disabled={axRequestBusy()}
+                    onClick={() => void handleRequestAccessibility()}
+                  >
+                    {t("onboarding.requestPerm")}
+                  </button>
+                </div>
+              </div>
+            </Show>
+          </div>
+        </div>
       </Show>
     </div>
   );

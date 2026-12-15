@@ -12,6 +12,7 @@ pub struct UpdaterEnvironment {
     pub package_manager: Option<String>,
     pub update_command: Option<String>,
     pub can_self_update: bool,
+    pub just_updated_from: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -113,6 +114,7 @@ pub fn detect_updater_environment() -> UpdaterEnvironment {
             package_manager: None,
             update_command: None,
             can_self_update: true,
+            just_updated_from: None,
         }
     }
 
@@ -125,6 +127,7 @@ pub fn detect_updater_environment() -> UpdaterEnvironment {
             package_manager: None,
             update_command: None,
             can_self_update: true,
+            just_updated_from: None,
         }
     }
 
@@ -169,6 +172,7 @@ pub fn detect_updater_environment() -> UpdaterEnvironment {
             package_manager,
             update_command,
             can_self_update: !package_managed,
+            just_updated_from: None,
         }
     }
 }

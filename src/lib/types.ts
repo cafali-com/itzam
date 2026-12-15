@@ -217,6 +217,7 @@ export interface UpdaterEnvironment {
   package_manager: string | null;
   update_command: string | null;
   can_self_update: boolean;
+  just_updated_from: string | null;
 }
 
 export interface UpdateCheckResult {

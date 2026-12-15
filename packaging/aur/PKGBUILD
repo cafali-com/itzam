@@ -1,6 +1,6 @@
 # Maintainer: Carlos Lizaola <carlos@cafali.com>
 pkgname=itzam-bin
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Open-source, local-first writing assistant with floating HUD, context profiles, and local GGUF inference"
 arch=('x86_64')

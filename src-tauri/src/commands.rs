@@ -332,8 +332,19 @@ fn resolved_log_dir(app: &AppHandle) -> PathBuf {
 }
 
 #[tauri::command]
-pub fn get_updater_info() -> UpdaterEnvironment {
-    crate::updater::detect_updater_environment()
+pub fn get_updater_info(state: State<'_, AppState>) -> UpdaterEnvironment {
+    let mut env = crate::updater::detect_updater_environment();
+    if let Ok(guard) = state.just_updated_from.lock() {
+        env.just_updated_from = guard.clone();
+    }
+    env
+}
+
+#[tauri::command]
+pub fn dismiss_update_banner(state: State<'_, AppState>) {
+    if let Ok(mut guard) = state.just_updated_from.lock() {
+        *guard = None;
+    }
 }
 
 #[tauri::command]

@@ -132,6 +132,9 @@ pub struct GeneralSettings {
     /// Check GitHub Releases quietly on startup and notify when a newer version is available.
     #[serde(default = "default_auto_check_updates")]
     pub auto_check_updates: bool,
+    /// Last app version launched with this settings file (used to show a one-time "Updated!" banner).
+    #[serde(default)]
+    pub last_seen_version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -205,6 +208,7 @@ impl Default for Settings {
                 history_retention: HistoryRetention::Days30,
                 ui_language: default_ui_language(),
                 auto_check_updates: default_auto_check_updates(),
+                last_seen_version: Some(env!("CARGO_PKG_VERSION").into()),
             },
         }
     }
@@ -375,6 +379,35 @@ pub fn load_settings(config_dir: &Path) -> Settings {
     }
 }
 
+/// Detect if the running binary is a newer version than the one that last opened `settings.json`,
+/// persist `last_seen_version`, and return the previous version string when an upgrade occurred.
+pub fn detect_and_record_upgrade(
+    config_dir: &Path,
+    settings: &mut Settings,
+    existed_on_disk: bool,
+) -> Option<String> {
+    let current = env!("CARGO_PKG_VERSION");
+    if !existed_on_disk {
+        if settings.general.last_seen_version.as_deref() != Some(current) {
+            settings.general.last_seen_version = Some(current.into());
+            let _ = save_settings(config_dir, settings);
+        }
+        return None;
+    }
+
+    let upgraded_from = match settings.general.last_seen_version.as_deref() {
+        Some(prev) if prev == current => return None,
+        Some(prev) => Some(prev.to_string()),
+        // v0.1.0 predates `last_seen_version`; upgrading from it to a newer version shows the notice.
+        None if current != "0.1.0" => Some("0.1.0".into()),
+        None => None,
+    };
+
+    settings.general.last_seen_version = Some(current.into());
+    let _ = save_settings(config_dir, settings);
+    upgraded_from
+}
+
 pub fn save_settings(config_dir: &Path, settings: &Settings) -> Result<(), String> {
     fs::create_dir_all(config_dir).map_err(|e| format!("create config dir failed: {e}"))?;
     let path = settings_file_path(config_dir);
@@ -384,4 +417,28 @@ pub fn save_settings(config_dir: &Path, settings: &Settings) -> Result<(), Strin
     fs::write(&tmp_path, json).map_err(|e| format!("write temp settings failed: {e}"))?;
     fs::rename(&tmp_path, &path).map_err(|e| format!("commit settings failed: {e}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upgrade_detection_reports_once_and_skips_fresh_installs() {
+        let dir = std::env::temp_dir().join(format!("itzam-upgrade-test-{}", uuid::Uuid::new_v4()));
+        let mut fresh = Settings::default();
+        assert_eq!(detect_and_record_upgrade(&dir, &mut fresh, false), None);
+
+        // Simulate upgrading from v0.1.0 (which had no `last_seen_version` field)
+        let mut legacy = Settings::default();
+        legacy.general.last_seen_version = None;
+        assert_eq!(
+            detect_and_record_upgrade(&dir, &mut legacy, true),
+            Some("0.1.0".into())
+        );
+        // Second launch at same version should not show the banner again
+        assert_eq!(detect_and_record_upgrade(&dir, &mut legacy, true), None);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

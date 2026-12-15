@@ -50,6 +50,7 @@ pub struct AppState {
     pub overlay_in_pill_only: Arc<std::sync::atomic::AtomicBool>,
     pub last_overlay_shown_at: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
     pub installed_apps_cache: Arc<Mutex<Option<Vec<InstalledApp>>>>,
+    pub just_updated_from: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 /// Show the pre-warmed overlay window without stealing focus from the user's active editor.
@@ -364,13 +365,18 @@ pub fn run() {
     let config_dir = dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("itzam");
-    let initial_settings = load_settings(&config_dir);
+    let settings_existed = crate::settings::settings_file_path(&config_dir).exists();
+    let mut initial_settings = load_settings(&config_dir);
+    let just_updated_from =
+        crate::settings::detect_and_record_upgrade(&config_dir, &mut initial_settings, settings_existed);
     let log_level = parse_log_level(&initial_settings.general.log_level);
 
     let ai = LlamaServerManager::new();
     let downloads = DownloadManager::new();
     let idle_unload_secs = Arc::new(Mutex::new(initial_settings.models.idle_unload_secs));
     let platform: Arc<dyn PlatformBridge> = Arc::from(create_platform_bridge());
+    let platform_for_setup = platform.clone();
+    let just_updated_flag = just_updated_from.is_some();
 
     let state = AppState {
         config_dir,
@@ -384,6 +390,7 @@ pub fn run() {
         overlay_in_pill_only: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         last_overlay_shown_at: Arc::new(std::sync::Mutex::new(None)),
         installed_apps_cache: Arc::new(Mutex::new(None)),
+        just_updated_from: Arc::new(std::sync::Mutex::new(just_updated_from)),
     };
 
     tauri::Builder::default()
@@ -409,7 +416,10 @@ pub fn run() {
         )
         .manage(state)
         .setup(move |app| {
-            log::info!("Itzam v0.1.0 starting up (pre-warmed overlay architecture)");
+            log::info!(
+                "Itzam v{} starting up (pre-warmed overlay architecture)",
+                env!("CARGO_PKG_VERSION")
+            );
 
             // Attach AppHandle for live `itzam://runtime-status` events and cache initial settings
             ai.set_app_handle(app.handle().clone());
@@ -927,8 +937,20 @@ pub fn run() {
                 tray_builder.build(app)?;
             }
 
-            // Show Settings window on first launch so user sees onboarding / Model Library
-            if !initial_settings.general.onboarding_completed {
+            // Show Settings window on first launch, right after an auto-update,
+            // or on macOS whenever Accessibility permission is missing so the user isn't left guessing.
+            #[cfg(target_os = "macos")]
+            let missing_macos_ax = !platform_for_setup.check_accessibility().granted;
+            #[cfg(not(target_os = "macos"))]
+            let missing_macos_ax = {
+                let _ = &platform_for_setup;
+                false
+            };
+
+            if !initial_settings.general.onboarding_completed
+                || just_updated_flag
+                || missing_macos_ax
+            {
                 if let Some(win) = app.get_webview_window("settings") {
                     let _ = win.show();
                     let _ = win.set_focus();
@@ -960,6 +982,7 @@ pub fn run() {
             commands::open_accessibility_settings,
             commands::request_accessibility_prompt,
             commands::get_updater_info,
+            commands::dismiss_update_banner,
             commands::check_for_updates,
             commands::install_update,
             commands::install_hyprland_config,

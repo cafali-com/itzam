@@ -59,6 +59,7 @@ export const api = {
   requestAccessibilityPrompt: () =>
     invoke<AccessibilityStatus>("request_accessibility_prompt"),
   getUpdaterInfo: () => invoke<UpdaterEnvironment>("get_updater_info"),
+  dismissUpdateBanner: () => invoke<void>("dismiss_update_banner"),
   checkForUpdates: () => invoke<UpdateCheckResult>("check_for_updates"),
   installUpdate: () => invoke<void>("install_update"),
   installHyprlandConfig: () => invoke<string>("install_hyprland_config"),
