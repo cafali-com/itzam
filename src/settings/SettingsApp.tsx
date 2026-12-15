@@ -453,7 +453,19 @@ export function SettingsApp() {
               type="button"
               class="btn btn-primary"
               style={{ "font-size": "12px" }}
-              onClick={() => setTab("general")}
+              onClick={() => {
+                setTab("general");
+                requestAnimationFrame(() => {
+                  requestAnimationFrame(() => {
+                    const el = document.getElementById("software-updates-section");
+                    if (!el) return;
+                    el.scrollIntoView({ behavior: "smooth", block: "start" });
+                    el.classList.remove("section-flash");
+                    void el.offsetWidth;
+                    el.classList.add("section-flash");
+                  });
+                });
+              }}
             >
               {t("updates.sidebarBadge", { version: updateCheck()!.version! })}
             </button>

@@ -2064,3 +2064,18 @@ button.app-chip:hover {
   color: var(--accent);
   font-weight: 500;
 }
+
+.section-flash {
+  animation: section-flash-ring 1.2s ease-out;
+}
+
+@keyframes section-flash-ring {
+  0% {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  100% {
+    border-color: var(--border-subtle);
+    box-shadow: none;
+  }
+}

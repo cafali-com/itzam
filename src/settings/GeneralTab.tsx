@@ -558,7 +558,7 @@ export function GeneralTab(props: GeneralTabProps) {
       </div>
 
       {/* Software Updates */}
-      <div class="section-card">
+      <div id="software-updates-section" class="section-card">
         <h2 class="section-title">{t("updates.section")}</h2>
 
         <div class="setting-row">
