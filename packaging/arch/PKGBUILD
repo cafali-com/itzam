@@ -26,7 +26,7 @@ makedepends=(
   'bun'
 )
 source=("$pkgname-$pkgver.tar.gz::https://github.com/cafali-com/itzam/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('2ec053a75497a2d597cb716c318699f360506d292539a8c4c897c8a70492d96f')
+sha256sums=('dda1040f1206318d288e4c612d1abe4dd731c06a8f29a7e13619dfaa975bcbb4')
 
 build() {
   cd "$pkgname-$pkgver"
