@@ -132,7 +132,7 @@ export function SettingsApp() {
     const taps = logoTapCount();
     if (taps === 1) return "Keep tapping… 2 more";
     if (taps === 2) return "One more tap…";
-    return `v${updaterEnv()?.current_version ?? "0.1.1"} · GPLv3`;
+    return `v${updaterEnv()?.current_version ?? "0.1.2"} · GPLv3`;
   };
 
   async function loadInstalledApps(refresh = false) {
