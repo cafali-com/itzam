@@ -190,7 +190,7 @@ impl Default for Settings {
             profiles: default_profiles(),
             models: ModelSettings {
                 provider: ProviderKind::LocalLlama,
-                active_model_id: "qwen3.5-2b-q4_k_m".into(),
+                active_model_id: "gemma4-e2b-qat-q4_k_xl".into(),
                 idle_unload_secs: Some(60), // 1 minute default (Superwhisper-style)
                 models_dir: None,
                 scan_shared_folders: true,
@@ -199,7 +199,7 @@ impl Default for Settings {
                 external_base_url: None,
                 external_api_key: None,
                 external_model_name: None,
-                favorite_model_ids: vec!["qwen3.5-2b-q4_k_m".into()],
+                favorite_model_ids: vec!["gemma4-e2b-qat-q4_k_xl".into()],
             },
             general: GeneralSettings {
                 launch_at_login: false,

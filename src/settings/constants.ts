@@ -40,8 +40,8 @@ export function formatBytes(bytes: number): string {
   const units = ["B", "KB", "MB", "GB"];
   let idx = 0;
   let value = bytes;
-  while (value >= 1024 && idx < units.length - 1) {
-    value /= 1024;
+  while (value >= 1000 && idx < units.length - 1) {
+    value /= 1000;
     idx++;
   }
   return `${value >= 100 || idx === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[idx]}`;

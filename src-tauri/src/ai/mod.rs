@@ -106,22 +106,43 @@ pub trait InferenceProvider: Send + Sync {
     ) -> Result<Option<f32>, AiError>;
 }
 
+fn recommend_for_ram(total_ram_gb: u64) -> (String, String) {
+    if total_ram_gb >= 8 {
+        ("gemma4-e2b-qat-q4_k_xl".into(), "Default (8 GB+ RAM)".into())
+    } else {
+        ("qwen3.5-0.8b-q4_k_m".into(), "Ultra-Light (<8 GB RAM)".into())
+    }
+}
+
 pub fn detect_hardware_recommendation() -> HardwareRecommendation {
     let mut sys = System::new();
     sys.refresh_memory();
     let total_ram_gb = (sys.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0)).round() as u64;
 
-    let (recommended_model_id, tier_label) = if total_ram_gb >= 16 {
-        ("qwen3.5-4b-q4_k_m".to_string(), "Balanced (16 GB+ RAM)".to_string())
-    } else if total_ram_gb >= 8 {
-        ("qwen3.5-2b-q4_k_m".to_string(), "Fast Default (8 GB+ RAM)".to_string())
-    } else {
-        ("qwen3.5-0.8b-q4_k_m".to_string(), "Ultra-Light (<8 GB RAM)".to_string())
-    };
+    let (recommended_model_id, tier_label) = recommend_for_ram(total_ram_gb);
 
     HardwareRecommendation {
         total_ram_gb,
         recommended_model_id,
         tier_label,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recommended_and_default_models_are_downloadable() {
+        let mut models = crate::settings::Settings::default().models;
+        models.scan_shared_folders = false;
+        models.models_dir = Some("/nonexistent/itzam-models".into());
+        let catalog = catalog::curated_catalog(&models);
+        let (recommended, _) = recommend_for_ram(16);
+        assert_eq!(recommended, models.active_model_id);
+        for ram in [4, 8, 16, 64] {
+            let (id, _) = recommend_for_ram(ram);
+            assert!(catalog.iter().any(|m| m.id == id), "{id} missing for {ram} GB");
+        }
     }
 }

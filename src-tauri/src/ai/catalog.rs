@@ -44,6 +44,9 @@ pub struct CatalogModel {
     pub source_label: Option<String>,
 }
 
+/// Superseded by smaller QAT builds: listed only while a copy already exists on disk.
+const LEGACY_MODEL_IDS: [&str; 2] = ["gemma4-e2b-q4_k_m", "gemma4-e4b-q4_k_m"];
+
 pub fn default_models_dir() -> PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -155,11 +158,11 @@ pub fn curated_catalog(settings: &ModelSettings) -> Vec<CatalogModel> {
             name: "Qwen 3.5 0.8B".into(),
             family: "Qwen".into(),
             badge: Some("ULTRA-LIGHT".into()),
-            description: "Fastest local model (~600 MB). Runs on almost any CPU-only computer with 200+ languages.".into(),
-            size_label: "600 MB".into(),
-            size_bytes: 600_000_000,
+            description: "Fastest local model (~530 MB). Runs on almost any CPU-only computer. Best for quick, simple fixes.".into(),
+            size_label: "530 MB".into(),
+            size_bytes: 532_517_120,
             speed_rating: 5,
-            quality_rating: 3,
+            quality_rating: 2,
             multilingual_label: "200+ langs".into(),
             filename: "Qwen3.5-0.8B-Q4_K_M.gguf".into(),
             match_tokens: vec!["qwen3.5".into(), "0.8b".into()],
@@ -172,12 +175,12 @@ pub fn curated_catalog(settings: &ModelSettings) -> Vec<CatalogModel> {
             id: "qwen3.5-2b-q4_k_m".into(),
             name: "Qwen 3.5 2B".into(),
             family: "Qwen".into(),
-            badge: Some("DEFAULT".into()),
-            description: "Best all-around default for 8–16 GB laptops. Great grammar, rephrasing, and multilingual translation.".into(),
-            size_label: "1.4 GB".into(),
-            size_bytes: 1_450_000_000,
+            badge: Some("LIGHT".into()),
+            description: "Light and fast for computers with limited memory. Handles basic grammar and short rewrites in 200+ languages.".into(),
+            size_label: "1.3 GB".into(),
+            size_bytes: 1_280_835_840,
             speed_rating: 5,
-            quality_rating: 4,
+            quality_rating: 3,
             multilingual_label: "200+ langs".into(),
             filename: "Qwen3.5-2B-Q4_K_M.gguf".into(),
             match_tokens: vec!["qwen3.5".into(), "2b".into()],
@@ -187,13 +190,31 @@ pub fn curated_catalog(settings: &ModelSettings) -> Vec<CatalogModel> {
             source_label: None,
         },
         CatalogModel {
+            id: "gemma4-e2b-qat-q4_k_xl".into(),
+            name: "Gemma 4 E2B QAT".into(),
+            family: "Gemma".into(),
+            badge: Some("DEFAULT".into()),
+            description: "Best all-around default for 8 GB+ computers. Strong grammar, natural rewrites, and translation at ~2.6 GB.".into(),
+            size_label: "2.6 GB".into(),
+            size_bytes: 2_620_370_976,
+            speed_rating: 4,
+            quality_rating: 4,
+            multilingual_label: "140+ langs".into(),
+            filename: "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf".into(),
+            match_tokens: vec!["gemma-4".into(), "e2b".into(), "qat".into()],
+            download_url: "https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf".into(),
+            availability: ModelAvailability::NotDownloaded,
+            local_path: None,
+            source_label: None,
+        },
+        CatalogModel {
             id: "gemma4-e2b-q4_k_m".into(),
             name: "Gemma 4 E2B".into(),
             family: "Gemma".into(),
-            badge: Some("NATURAL".into()),
-            description: "Natural, human-sounding English & European prose in a compact ~1.8 GB edge footprint.".into(),
-            size_label: "1.8 GB".into(),
-            size_bytes: 1_850_000_000,
+            badge: None,
+            description: "Natural, human-sounding English & European prose in a compact ~3.1 GB edge footprint.".into(),
+            size_label: "3.1 GB".into(),
+            size_bytes: 3_106_738_272,
             speed_rating: 4,
             quality_rating: 4,
             multilingual_label: "140+ langs".into(),
@@ -208,16 +229,34 @@ pub fn curated_catalog(settings: &ModelSettings) -> Vec<CatalogModel> {
             id: "qwen3.5-4b-q4_k_m".into(),
             name: "Qwen 3.5 4B".into(),
             family: "Qwen".into(),
-            badge: Some("BALANCED".into()),
-            description: "Sweet spot for 16 GB+ / Apple Silicon / GPU machines. Sharp tone control and nuanced edits.".into(),
-            size_label: "2.8 GB".into(),
-            size_bytes: 2_850_000_000,
-            speed_rating: 4,
-            quality_rating: 5,
+            badge: None,
+            description: "Larger Qwen for 16 GB+ Apple Silicon or GPU machines. Solid rewrites in 200+ languages.".into(),
+            size_label: "2.7 GB".into(),
+            size_bytes: 2_740_937_888,
+            speed_rating: 3,
+            quality_rating: 4,
             multilingual_label: "200+ langs".into(),
             filename: "Qwen3.5-4B-Q4_K_M.gguf".into(),
             match_tokens: vec!["qwen3.5".into(), "4b".into()],
             download_url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf".into(),
+            availability: ModelAvailability::NotDownloaded,
+            local_path: None,
+            source_label: None,
+        },
+        CatalogModel {
+            id: "gemma4-e4b-qat-q4_k_xl".into(),
+            name: "Gemma 4 E4B QAT".into(),
+            family: "Gemma".into(),
+            badge: Some("BEST QUALITY".into()),
+            description: "Most accurate grammar and polished rewrites. Needs 16 GB+ Apple Silicon or a discrete GPU.".into(),
+            size_label: "4.2 GB".into(),
+            size_bytes: 4_215_695_776,
+            speed_rating: 3,
+            quality_rating: 5,
+            multilingual_label: "140+ langs".into(),
+            filename: "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf".into(),
+            match_tokens: vec!["gemma-4".into(), "e4b".into(), "qat".into()],
+            download_url: "https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF/resolve/main/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf".into(),
             availability: ModelAvailability::NotDownloaded,
             local_path: None,
             source_label: None,
@@ -228,8 +267,8 @@ pub fn curated_catalog(settings: &ModelSettings) -> Vec<CatalogModel> {
             family: "Gemma".into(),
             badge: None,
             description: "High-polish prose and idiomatic rewrites for 16 GB+ Apple Silicon or discrete GPU systems.".into(),
-            size_label: "3.1 GB".into(),
-            size_bytes: 3_150_000_000,
+            size_label: "5.0 GB".into(),
+            size_bytes: 4_977_171_584,
             speed_rating: 3,
             quality_rating: 5,
             multilingual_label: "140+ langs".into(),
@@ -292,6 +331,10 @@ pub fn curated_catalog(settings: &ModelSettings) -> Vec<CatalogModel> {
         }
     }
 
+    models.retain(|m| {
+        m.availability != ModelAvailability::NotDownloaded
+            || !LEGACY_MODEL_IDS.contains(&m.id.as_str())
+    });
     models
 }
 
@@ -301,7 +344,9 @@ fn matches_model(path: &Path, tokens: &[String]) -> bool {
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    tokens.iter().all(|tok| name.contains(tok))
+    // QAT builds share the base model's name tokens, so only match them to QAT entries.
+    let wants_qat = tokens.iter().any(|tok| tok == "qat");
+    name.contains("qat") == wants_qat && tokens.iter().all(|tok| name.contains(tok))
 }
 
 #[cfg(test)]
@@ -381,5 +426,44 @@ mod tests {
         let bad_path = temp_file("badver.gguf", &bad_ver);
         assert!(validate_gguf_header(&bad_path).is_err());
         let _ = fs::remove_dir_all(bad_path.parent().unwrap());
+    }
+
+    fn catalog_with_files(files: &[&str]) -> Vec<CatalogModel> {
+        let dir = std::env::temp_dir().join(format!("itzam-catalog-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        for name in files {
+            fs::write(dir.join(name), b"GGUF\x03\x00\x00\x00").unwrap();
+        }
+        let mut settings = crate::settings::Settings::default().models;
+        settings.models_dir = Some(dir.to_string_lossy().into_owned());
+        settings.scan_shared_folders = false;
+        let models = curated_catalog(&settings);
+        let _ = fs::remove_dir_all(dir);
+        models
+    }
+
+    fn local_ids(models: &[CatalogModel]) -> Vec<&str> {
+        models
+            .iter()
+            .filter(|m| m.local_path.is_some())
+            .map(|m| m.id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn hides_legacy_gemma_until_a_copy_exists() {
+        let fresh = catalog_with_files(&[]);
+        assert!(fresh.iter().all(|m| !LEGACY_MODEL_IDS.contains(&m.id.as_str())));
+        assert!(fresh.iter().any(|m| m.id == "gemma4-e2b-qat-q4_k_xl"));
+
+        let existing = catalog_with_files(&["gemma-4-E2B-it-Q4_K_M.gguf"]);
+        assert_eq!(local_ids(&existing), vec!["gemma4-e2b-q4_k_m"]);
+    }
+
+    #[test]
+    fn qat_file_does_not_match_regular_entry() {
+        // Renamed copies exercise token matching rather than the exact filename path.
+        let models = catalog_with_files(&["my-gemma-4-e4b-qat.gguf"]);
+        assert_eq!(local_ids(&models), vec!["gemma4-e4b-qat-q4_k_xl"]);
     }
 }

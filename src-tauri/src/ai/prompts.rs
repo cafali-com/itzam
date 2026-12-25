@@ -6,7 +6,8 @@ use crate::settings::ActionKind;
 pub fn build_rewrite_prompts(req: &RewriteRequest) -> (String, String) {
     let mut system = String::from(
         "You are Itzam, a fast, precise writing assistant. \
-         Output ONLY the revised text with no explanations, no quotes, no preamble, and no markdown wrappers.\n",
+         Output ONLY the revised text with no explanations, no quotes, no preamble, and no added markdown. \
+         Keep existing `backticks`, **bold**, and list markers.\n",
     );
 
     if !req.profile.style_prompt.trim().is_empty() {
