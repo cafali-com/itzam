@@ -135,4 +135,4 @@ Itzam comes from Itzamná, the Maya god of wisdom and writing.
 
 ## License
 
-[GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.txt). Itzam is an independent project with no affiliation to Grammarly or Superhuman.
+[GPL-3.0-or-later](LICENSE). Itzam is an independent project with no affiliation to Grammarly or Superhuman.
