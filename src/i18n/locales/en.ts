@@ -159,7 +159,7 @@ export const en = {
 
   // General & Privacy Tab
   "general.title": "General, Permissions & Logs",
-  "general.desc": "Zero-text-persistence privacy guarantee: your writing is never saved to disk or logs.",
+  "general.desc": "Your rewrite history stays on this device, and logs never contain your text. Choose how long to keep history below.",
   "general.shortcutSection": "Global Shortcut",
   "general.shortcutLabel": "Open Action Menu Anywhere",
   "general.shortcutHelp": "Works in any app — including read-only views and Linux Wayland.",

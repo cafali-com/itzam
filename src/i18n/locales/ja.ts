@@ -150,7 +150,7 @@ export const ja: TranslationDict = {
   "appearance.systemAuto": "システム（自動検出）",
 
   "general.title": "一般・権限・ログ",
-  "general.desc": "ローカルプライバシー保証：入力テキストがログや外部に保存されることはありません。",
+  "general.desc": "履歴はこの端末内にのみ保存され、ログに入力テキストが記録されることはありません。履歴の保存期間は下で選べます。",
   "general.shortcutSection": "グローバルショートカット",
   "general.shortcutLabel": "どこでもアクションメニューを開く",
   "general.shortcutHelp": "読み取り専用画面や Linux Wayland を含むあらゆるアプリで動作します。",

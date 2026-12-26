@@ -150,7 +150,7 @@ export const es: TranslationDict = {
   "appearance.systemAuto": "Sistema (Automático)",
 
   "general.title": "General, permisos y registros",
-  "general.desc": "Privacidad local: tus textos nunca se guardan en registros operativos ni se envían a la nube.",
+  "general.desc": "Tu historial se guarda solo en este dispositivo y los registros nunca incluyen tus textos. Elige abajo cuánto tiempo conservarlo.",
   "general.shortcutSection": "Atajo global",
   "general.shortcutLabel": "Abrir menú de acciones en cualquier lugar",
   "general.shortcutHelp": "Funciona en cualquier app, incluyendo vistas de solo lectura y Linux Wayland.",
