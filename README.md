@@ -25,7 +25,7 @@
 
 ## Why Itzam
 
-I wanted to replace Grammarly (its maker is now called Superhuman) for the things I used every day: correcting a message, cleaning up an email, and translating a reply. Grammarly [needs an internet connection](https://support.grammarly.com/hc/en-us/articles/115000091011-Can-I-use-Grammarly-offline) because it checks your text on its servers.
+I wanted to replace Grammarly, and now Superhuman Go, for the things I used every day: correcting a message, cleaning up an email, and translating a reply. Both depend on someone else's servers: Grammarly [needs an internet connection](https://support.grammarly.com/hc/en-us/articles/115000091011-Can-I-use-Grammarly-offline), and Superhuman Go [runs in the cloud](https://support.grammarly.com/hc/en-us/articles/47423900529933-Superhuman-Go-app-guide).
 
 A small AI model on your laptop can do those jobs now. Itzam puts one a shortcut away in your chat, email, browser, or editor.
 
@@ -135,4 +135,4 @@ Itzam comes from Itzamná, the Maya god of wisdom and writing.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). Itzam is an independent project with no affiliation to Grammarly or Superhuman.
+[GPL-3.0-or-later](LICENSE). Itzam is an independent project with no affiliation to Grammarly or Superhuman, the company behind Grammarly, Superhuman Go, and Superhuman Mail.
