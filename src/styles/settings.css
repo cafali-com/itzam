@@ -268,6 +268,31 @@
   flex-shrink: 0;
 }
 
+/* Links that open in the default browser */
+.external-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.external-link:hover {
+  text-decoration: underline;
+}
+
+.about-links-row {
+  flex-wrap: wrap;
+}
+
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* Buttons & Inputs */
 .btn {
   display: inline-flex;

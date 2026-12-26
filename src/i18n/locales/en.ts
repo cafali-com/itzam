@@ -220,6 +220,18 @@ export const en = {
   "updates.autoCheckHelp": "Quietly check GitHub Releases on startup and show a notice when a new version is ready.",
   "updates.managedBy": "Managed by {manager}. Run this command to update:",
   "updates.sidebarBadge": "Update v{version} ready",
+
+  // About & website links
+  "about.section": "About Itzam",
+  "about.website": "Official Website",
+  "about.websiteHelp": "Features, models, and downloads at itzam.cafali.com.",
+  "about.visitWebsite": "Visit Website",
+  "about.info": "Privacy, Terms & License",
+  "about.infoHelp": "These pages open in your default browser.",
+  "about.privacy": "Privacy Policy",
+  "about.terms": "Terms of Use",
+  "about.openSource": "Open Source",
+  "about.openFailed": "Couldn’t open your browser. You can visit itzam.cafali.com instead.",
 } as const;
 
 export type TranslationKey = keyof typeof en;

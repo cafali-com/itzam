@@ -10,6 +10,7 @@ pub mod profiles;
 pub mod settings;
 pub mod snooze;
 pub mod updater;
+pub mod website;
 
 use crate::ai::llama_server::LlamaServerManager;
 use crate::ai::{DownloadManager, InferenceProvider};
@@ -990,6 +991,7 @@ pub fn run() {
             commands::update_global_shortcut,
             commands::get_log_dir,
             commands::open_log_dir,
+            commands::open_website_page,
             commands::resize_overlay,
             commands::get_snooze_status,
             commands::snooze_global,

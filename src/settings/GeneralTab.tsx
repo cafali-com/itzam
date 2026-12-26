@@ -1,6 +1,13 @@
 import { For, Show, createSignal, onCleanup } from "solid-js";
 import { t, type TranslationKey } from "../i18n";
-import { AppsGridIcon, CopyIcon, DownloadIcon, FolderIcon, RefreshIcon } from "../lib/icons";
+import {
+  AppsGridIcon,
+  CopyIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  FolderIcon,
+  RefreshIcon,
+} from "../lib/icons";
 import { api } from "../lib/ipc";
 import type {
   AccessibilityStatus,
@@ -10,6 +17,7 @@ import type {
   UpdateCheckResult,
   UpdateProgressEvent,
   UpdaterEnvironment,
+  WebsitePage,
 } from "../lib/types";
 import { AppIconThumb, AppPickerModal, resolveAppDisplay } from "./AppPickerModal";
 import { HISTORY_RETENTION_OPTIONS, formatBytes } from "./constants";
@@ -43,6 +51,12 @@ const RETENTION_KEYS: Record<HistoryRetention, TranslationKey> = {
   forever: "retention.forever",
 };
 
+const INFO_PAGES: Array<{ page: WebsitePage; labelKey: TranslationKey }> = [
+  { page: "privacy", labelKey: "about.privacy" },
+  { page: "terms", labelKey: "about.terms" },
+  { page: "open_source", labelKey: "about.openSource" },
+];
+
 function normalizeKeyForTauri(ev: KeyboardEvent): string | null {
   const code = ev.code;
   if (code.startsWith("Key") && code.length === 4) return code.slice(3);
@@ -73,6 +87,17 @@ export function GeneralTab(props: GeneralTabProps) {
   const [hyprFeedback, setHyprFeedback] = createSignal<string | null>(null);
   const [pickingIgnoredApps, setPickingIgnoredApps] = createSignal(false);
   const [copiedUpdateCmd, setCopiedUpdateCmd] = createSignal(false);
+
+  const [linkErrorAt, setLinkErrorAt] = createSignal<"history" | "about" | null>(null);
+
+  async function openPage(page: WebsitePage, from: "history" | "about") {
+    setLinkErrorAt(null);
+    try {
+      await api.openWebsitePage(page);
+    } catch {
+      setLinkErrorAt(from);
+    }
+  }
 
   let recordListener: ((ev: KeyboardEvent) => void) | null = null;
 
@@ -492,6 +517,17 @@ export function GeneralTab(props: GeneralTabProps) {
           <div>
             <div class="setting-label">{t("general.localHistory")}</div>
             <div class="setting-help">{t("general.localHistoryHelp")}</div>
+            <button
+              type="button"
+              class="external-link"
+              onClick={() => void openPage("privacy", "history")}
+            >
+              <span>{t("about.privacy")}</span>
+              <ExternalLinkIcon />
+            </button>
+            <Show when={linkErrorAt() === "history"}>
+              <div class="inline-error-text" role="alert">{t("about.openFailed")}</div>
+            </Show>
           </div>
           <div class="row-actions">
             <select
@@ -713,6 +749,47 @@ export function GeneralTab(props: GeneralTabProps) {
             }
           />
         </div>
+      </div>
+
+      {/* About */}
+      <div class="section-card">
+        <h2 class="section-title">{t("about.section")}</h2>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">{t("about.website")}</div>
+            <div class="setting-help">{t("about.websiteHelp")}</div>
+          </div>
+          <button type="button" class="btn btn-sm" onClick={() => void openPage("home", "about")}>
+            <span>{t("about.visitWebsite")}</span>
+            <ExternalLinkIcon />
+          </button>
+        </div>
+
+        <div class="setting-row about-links-row">
+          <div>
+            <div class="setting-label">{t("about.info")}</div>
+            <div class="setting-help">{t("about.infoHelp")}</div>
+          </div>
+          <div class="about-links">
+            <For each={INFO_PAGES}>
+              {(item) => (
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onClick={() => void openPage(item.page, "about")}
+                >
+                  <span>{t(item.labelKey)}</span>
+                  <ExternalLinkIcon />
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+
+        <Show when={linkErrorAt() === "about"}>
+          <div class="inline-error-text" role="alert">{t("about.openFailed")}</div>
+        </Show>
       </div>
     </>
   );

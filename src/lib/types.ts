@@ -237,3 +237,6 @@ export interface UpdateProgressEvent {
   version: string | null;
   error: string | null;
 }
+
+/** Official website pages the backend is allowed to open in the browser. */
+export type WebsitePage = "home" | "privacy" | "terms" | "open_source";

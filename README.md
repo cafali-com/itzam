@@ -16,11 +16,18 @@
 </p>
 
 <p align="center">
+  <a href="https://itzam.cafali.com/"><b>Official website</b></a> ·
   <a href="https://github.com/cafali-com/itzam/releases/latest"><b>Download Itzam</b></a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#fast">Speed</a> ·
   <a href="#private">Privacy</a> ·
   <a href="#pick-your-model">Models</a>
+</p>
+
+<p align="center">
+  <a href="https://itzam.cafali.com/privacy">Privacy Policy</a> ·
+  <a href="https://itzam.cafali.com/terms">Terms of Use</a> ·
+  <a href="https://itzam.cafali.com/open-source">Open Source</a>
 </p>
 
 ## Why Itzam
@@ -92,7 +99,7 @@ These are real results from the default model, Gemma 4 E2B QAT.
 
 ## Get started
 
-1. **[Download the latest release](https://github.com/cafali-com/itzam/releases/latest)** for your system:
+1. **[Download the latest release](https://github.com/cafali-com/itzam/releases/latest)** for your system, or use the [download page](https://itzam.cafali.com/#download) on the website:
 
    | System | File |
    |---|---|

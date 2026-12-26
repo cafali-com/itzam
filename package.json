@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.2",
   "description": "Open-source, local-first cross-platform writing assistant",
+  "homepage": "https://itzam.cafali.com/",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {

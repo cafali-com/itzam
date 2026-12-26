@@ -12,6 +12,7 @@ import type {
   ThemeMode,
   UpdateCheckResult,
   UpdaterEnvironment,
+  WebsitePage,
 } from "./types";
 
 export function applyTheme(mode: ThemeMode): void {
@@ -69,6 +70,7 @@ export const api = {
     invoke<Settings>("update_global_shortcut", { shortcut }),
   getLogDir: () => invoke<string>("get_log_dir"),
   openLogDir: () => invoke<void>("open_log_dir"),
+  openWebsitePage: (page: WebsitePage) => invoke<void>("open_website_page", { page }),
   listInstalledApps: (refresh?: boolean) =>
     invoke<InstalledApp[]>("list_installed_apps", { refresh: refresh ?? false }),
   snoozeGlobal: (minutes: number) => invoke("snooze_global", { minutes }),

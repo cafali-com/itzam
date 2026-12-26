@@ -53,6 +53,7 @@
     "category": "Utility",
     "shortDescription": "Private, local-first AI writing assistant",
     "longDescription": "Itzam is an open-source, local-first cross-platform writing assistant for grammar, refinement, conciseness, and translation powered by local LLMs.",
+    "homepage": "https://itzam.cafali.com/",
     "license": "GPL-3.0-or-later",
     "icon": [
       "icons/32x32.png",

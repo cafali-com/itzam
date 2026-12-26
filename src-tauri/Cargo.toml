@@ -4,6 +4,7 @@ version = "0.1.2"
 description = "Open-source, local-first cross-platform writing assistant"
 authors = ["Itzam Contributors"]
 license = "GPL-3.0-or-later"
+homepage = "https://itzam.cafali.com/"
 edition = "2021"
 rust-version = "1.80"
 

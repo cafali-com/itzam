@@ -16,6 +16,7 @@ use crate::profiles::match_profile;
 use crate::settings::{save_settings, ContextProfile, Settings};
 use crate::snooze::SnoozeStatus;
 use crate::updater::{UpdateCheckResult, UpdaterEnvironment};
+use crate::website::{self, WebsitePage};
 use crate::{apply_global_shortcut, show_overlay_window, AppState};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -402,6 +403,11 @@ pub async fn open_log_dir(app: AppHandle) -> Result<(), String> {
         .map_err(|e| format!("Failed to open logs folder: {e}"))?;
 
     Ok(())
+}
+
+#[tauri::command]
+pub async fn open_website_page(page: WebsitePage) -> Result<(), String> {
+    website::open(page)
 }
 
 #[tauri::command]
