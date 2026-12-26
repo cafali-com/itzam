@@ -37,14 +37,16 @@ pub struct UpdateProgressEvent {
 
 /// Pure helper for classifying how Linux Itzam was installed (testable on every OS).
 #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn classify_linux_install(
     is_appimage: bool,
     is_flatpak: bool,
-    owned_by_pacman: bool,
+    pacman_package: Option<&str>,
     owned_by_dpkg: bool,
     owned_by_rpm: bool,
     has_yay: bool,
     has_paru: bool,
+    is_omarchy: bool,
 ) -> (bool, Option<String>, Option<String>) {
     if is_appimage {
         return (false, None, None);
@@ -56,15 +58,33 @@ pub(crate) fn classify_linux_install(
             Some("flatpak update org.itzam.app".into()),
         );
     }
-    if owned_by_pacman {
-        let cmd = if has_yay {
-            "yay -Syu itzam-bin"
+    if let Some(package) = pacman_package {
+        // `-bin` and `-git` packages come from the AUR; plain `itzam` comes from a pacman repo.
+        let from_aur = package.ends_with("-bin") || package.ends_with("-git");
+        let aur_helper = if has_yay {
+            Some("yay")
         } else if has_paru {
-            "paru -Syu itzam-bin"
+            Some("paru")
         } else {
-            "sudo pacman -Syu"
+            None
         };
-        return (true, Some("pacman / AUR".into()), Some(cmd.into()));
+        return match aur_helper {
+            Some(helper) if from_aur => (
+                true,
+                Some("pacman / AUR".into()),
+                Some(format!("{helper} -Syu {package}")),
+            ),
+            _ if is_omarchy && !from_aur => (
+                true,
+                Some("Omarchy".into()),
+                Some("omarchy update".into()),
+            ),
+            _ => (
+                true,
+                Some("pacman".into()),
+                Some("sudo pacman -Syu".into()),
+            ),
+        };
     }
     if owned_by_dpkg {
         return (
@@ -91,6 +111,19 @@ fn command_succeeds(bin: &str, args: &[&str]) -> bool {
         .stderr(std::process::Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
+}
+
+/// Name of the pacman package that owns `path`, if any.
+#[cfg(target_os = "linux")]
+fn pacman_owner(path: &str) -> Option<String> {
+    let output = std::process::Command::new("pacman")
+        .args(["-Qoq", path])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!name.is_empty()).then_some(name)
 }
 
 #[cfg(target_os = "linux")]
@@ -139,18 +172,18 @@ pub fn detect_updater_environment() -> UpdaterEnvironment {
             .ok()
             .and_then(|p| p.to_str().map(String::from));
 
-        let (owned_by_pacman, owned_by_dpkg, owned_by_rpm) = if !is_appimage && !is_flatpak {
+        let (pacman_package, owned_by_dpkg, owned_by_rpm) = if !is_appimage && !is_flatpak {
             if let Some(ref exe) = exe_str {
-                let pac = binary_exists("pacman") && command_succeeds("pacman", &["-Qo", exe]);
-                let deb = !pac && binary_exists("dpkg") && command_succeeds("dpkg", &["-S", exe]);
+                let pac = pacman_owner(exe);
+                let deb = pac.is_none() && binary_exists("dpkg") && command_succeeds("dpkg", &["-S", exe]);
                 let rpm =
-                    !pac && !deb && binary_exists("rpm") && command_succeeds("rpm", &["-qf", exe]);
+                    pac.is_none() && !deb && binary_exists("rpm") && command_succeeds("rpm", &["-qf", exe]);
                 (pac, deb, rpm)
             } else {
-                (false, false, false)
+                (None, false, false)
             }
         } else {
-            (false, false, false)
+            (None, false, false)
         };
 
         let has_yay = binary_exists("yay");
@@ -158,11 +191,12 @@ pub fn detect_updater_environment() -> UpdaterEnvironment {
         let (package_managed, package_manager, update_command) = classify_linux_install(
             is_appimage,
             is_flatpak,
-            owned_by_pacman,
+            pacman_package.as_deref(),
             owned_by_dpkg,
             owned_by_rpm,
             has_yay,
             has_paru,
+            binary_exists("omarchy-update"),
         );
 
         UpdaterEnvironment {
@@ -330,6 +364,10 @@ pub async fn install_update(app: &AppHandle) -> Result<(), String> {
     );
 
     // Relaunch cleanly into the newly installed version
+    // Drop the socket first, or the new process could defer to this one as it exits.
+    #[cfg(target_os = "linux")]
+    let _ = std::fs::remove_file(crate::platform::linux::trigger_socket_path());
+
     app.restart();
 }
 
@@ -339,41 +377,37 @@ mod tests {
 
     #[test]
     fn classifies_linux_package_managers_and_appimage() {
+        let managed = |manager: &str, cmd: &str| (true, Some(manager.into()), Some(cmd.into()));
+        let pacman = |package, yay, paru, omarchy| {
+            classify_linux_install(false, false, Some(package), false, false, yay, paru, omarchy)
+        };
+
         // AppImage can always self-update even on Arch/Omarchy
         assert_eq!(
-            classify_linux_install(true, false, true, false, false, true, false),
+            classify_linux_install(true, false, Some("itzam"), false, false, true, false, true),
             (false, None, None)
         );
-        // Arch / Omarchy AUR install with yay
+        // Omarchy repo package, even though Omarchy also ships yay
+        assert_eq!(pacman("itzam", true, false, true), managed("Omarchy", "omarchy update"));
+        // Repo or locally built package on plain Arch
+        assert_eq!(pacman("itzam", true, true, false), managed("pacman", "sudo pacman -Syu"));
+        // AUR packages use the installed helper and the real package name
         assert_eq!(
-            classify_linux_install(false, false, true, false, false, true, true),
-            (
-                true,
-                Some("pacman / AUR".into()),
-                Some("yay -Syu itzam-bin".into())
-            )
+            pacman("itzam-bin", true, true, true),
+            managed("pacman / AUR", "yay -Syu itzam-bin")
         );
-        // Arch / Omarchy AUR install with paru only
         assert_eq!(
-            classify_linux_install(false, false, true, false, false, false, true),
-            (
-                true,
-                Some("pacman / AUR".into()),
-                Some("paru -Syu itzam-bin".into())
-            )
+            pacman("itzam-git", false, true, false),
+            managed("pacman / AUR", "paru -Syu itzam-git")
         );
         // Debian/Ubuntu .deb
         assert_eq!(
-            classify_linux_install(false, false, false, true, false, false, false),
-            (
-                true,
-                Some("dpkg / apt".into()),
-                Some("sudo apt update && sudo apt upgrade itzam".into())
-            )
+            classify_linux_install(false, false, None, true, false, false, false, false),
+            managed("dpkg / apt", "sudo apt update && sudo apt upgrade itzam")
         );
         // Unmanaged dev / standalone binary
         assert_eq!(
-            classify_linux_install(false, false, false, false, false, false, false),
+            classify_linux_install(false, false, None, false, false, false, false, false),
             (false, None, None)
         );
     }

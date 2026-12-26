@@ -10,6 +10,9 @@ fn main() {
         if itzam_lib::platform::linux::send_trigger_to_running_instance() {
             return;
         }
+    } else if itzam_lib::platform::linux::show_settings_in_running_instance() {
+        // Opening Itzam again brings up the running copy instead of starting another.
+        return;
     }
 
     itzam_lib::run()

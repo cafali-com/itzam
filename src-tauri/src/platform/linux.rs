@@ -50,6 +50,25 @@ pub fn send_trigger_to_running_instance() -> bool {
     stream.write_all(b"trigger\n").is_ok()
 }
 
+/// Ask an already-running Itzam to open its Settings window. Returns `true` only when it
+/// answers, so a stale socket or a hung process never blocks a normal launch.
+pub fn show_settings_in_running_instance() -> bool {
+    socket_command_succeeds(&trigger_socket_path(), "settings")
+}
+
+fn socket_command_succeeds(sock: &Path, command: &str) -> bool {
+    let Ok(mut stream) = UnixStream::connect(sock) else {
+        return false;
+    };
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+    if stream.write_all(format!("{command}\n").as_bytes()).is_err() {
+        return false;
+    }
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply).is_ok() && reply.trim() == "ok"
+}
+
 /// Spawn the background Unix socket listener that handles `itzam --trigger` pings
 /// and Omarchy bar-panel control commands (`status`, `settings`, `preview`, `unload`,
 /// `toggle-enabled`, `quit`) over `$XDG_RUNTIME_DIR/itzam.sock`.
@@ -2085,6 +2104,29 @@ impl PlatformBridge for LinuxBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn second_launch_defers_only_to_an_instance_that_answers() {
+        let sock = std::env::temp_dir().join(format!("itzam-test-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        assert!(!socket_command_succeeds(&sock, "settings"), "no instance");
+
+        let listener = UnixListener::bind(&sock).unwrap();
+        let server = thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&conn).read_line(&mut line).unwrap();
+            conn.write_all(b"ok\n").unwrap();
+            line
+        });
+        assert!(socket_command_succeeds(&sock, "settings"), "running instance");
+        assert_eq!(server.join().unwrap(), "settings\n");
+
+        // The listener is gone but its socket file remains, as after a crash.
+        assert!(sock.exists());
+        assert!(!socket_command_succeeds(&sock, "settings"), "stale socket");
+        let _ = std::fs::remove_file(&sock);
+    }
 
     #[test]
     fn detects_wayland_and_x11_sessions_accurately() {
