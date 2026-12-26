@@ -31,8 +31,9 @@ sha256sums=('dda1040f1206318d288e4c612d1abe4dd731c06a8f29a7e13619dfaa975bcbb4')
 build() {
   cd "$pkgname-$pkgver"
   bun install --frozen-lockfile
-  bun run build
-  cargo build --release --manifest-path src-tauri/Cargo.toml
+  # The Tauri CLI embeds the interface. Plain `cargo build` makes a development
+  # binary that expects a local web server.
+  bun run tauri build --ci --no-bundle -- --locked
 }
 
 package() {

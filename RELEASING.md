@@ -49,9 +49,15 @@ base64 -i DeveloperIDApplication.p12 | pbcopy
 4. GitHub Actions (`.github/workflows/release.yml`) builds and signs all 4 targets, uploads `.sig` signatures + `latest.json`, and creates a **Draft Release** on GitHub.
 5. Review the draft release notes on GitHub and click **Publish release**.
 
-## 3. Updating Omarchy / Arch AUR (`itzam-bin`)
+## 3. Omarchy package (`itzam`)
 
-After publishing the GitHub Release:
+Omarchy's own repository, [omacom-io/omarchy-pkgs](https://github.com/omacom-io/omarchy-pkgs), builds Itzam from the release tag. The recipe lives there in `pkgbuilds/itzam/`. Once it is merged, their bot watches our GitHub releases and proposes each new version, so a normal release needs no extra step.
+
+Open a pull request there only when the build steps, dependencies, or installed files change.
+
+## 4. Optional: Arch AUR (`itzam-bin`)
+
+The AUR package is not published yet. It needs an AUR account. After publishing the GitHub Release:
 
 ```bash
 cd packaging/aur
